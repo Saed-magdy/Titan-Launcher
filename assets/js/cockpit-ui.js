@@ -73,6 +73,23 @@
       });
     }
 
+    // Still on China time in Auto mode: ask the driver to pick the local time zone
+    // (shown in the settings card, and once as a short message after start).
+    var offlineTzHintShown = false;
+    function showOfflineTzChoiceHint(needsChoice) {
+      const desc = document.getElementById('desc-offline-time');
+      const dict = (typeof I18N !== 'undefined' && I18N[state.lang]) || (typeof I18N !== 'undefined' ? I18N['en'] : {});
+      if (desc) {
+        desc.innerText = needsChoice ? (dict['offline_tz_choose'] || 'Head unit is on China time: choose your time zone below')
+                                     : (dict['desc-offline-time'] || 'Prevent reverting to China time when offline');
+        desc.style.color = needsChoice ? '#fbbf24' : '';
+      }
+      if (needsChoice && !offlineTzHintShown && typeof showLauncherToast === 'function') {
+        offlineTzHintShown = true;
+        showLauncherToast(dict['offline_tz_choose_toast'] || 'Clock: choose your time zone in Settings', 6000);
+      }
+    }
+
     window.onNativeClockSync = function (syncObj) {
       try {
         const parsed = typeof syncObj === 'string' ? JSON.parse(syncObj) : syncObj;
@@ -90,6 +107,7 @@
           state.offlineTzMode = parsed.tzMode || 'auto';
         }
         updateOfflineTimeUi(!!parsed.guardEnabled, parsed.tzMode || 'auto');
+        showOfflineTzChoiceHint(!!parsed.needsChoice);
         if (typeof window.updateClock === 'function') window.updateClock();
       } catch (e) {}
     };
