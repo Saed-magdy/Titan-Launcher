@@ -13,6 +13,7 @@
   font-display: swap;
 }
     :root {
+      --reserved-bottom: 200px; /* physical px reserved for the native climate bar; set from Android */
       --bg-deep: #000000;
       --card-bg: rgba(14, 18, 24, 0.78);
       --card-border: rgba(255, 255, 255, 0.12);

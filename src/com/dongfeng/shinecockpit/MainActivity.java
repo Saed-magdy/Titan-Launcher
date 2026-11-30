@@ -22,6 +22,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.appwidget.AppWidgetManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,7 +40,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.dongfeng.shinecockpit.shinewave.core.AudioSourceType;
@@ -67,6 +75,10 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
     private long mStartupStartMs;
     private boolean mFinishedWhileForeground = false;
     private WebView mWebView;
+    private CockpitPager mPager;
+    private WidgetPageManager mWidgetMgr;
+    private View mAddFab;
+    private int mLastPageType = CockpitPager.TYPE_MAIN_3D;
     private CanBusClient mCanBusClient;
     private ShineWaveEngine mShineWave;
 
@@ -241,23 +253,21 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 prevParent.removeView(sSharedWebView);
             }
             mWebView = sSharedWebView;
-            root.addView(mWebView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
+            buildCockpitPager(root);
             setContentView(root);
+            mPager.setCurrentItem(mWidgetMgr.getHomeIndex(), false);
             hideSystemUI();
             Log.i(TAG, "Startup: Reattached warm sSharedWebView in 0ms (3D WebGL context preserved)");
-            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
+            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
             pushShineWaveState();
         } else {
             sWebViewContext = new android.content.MutableContextWrapper(getApplicationContext());
             sWebViewContext.setBaseContext(this);
             sSharedWebView = new WebView(sWebViewContext);
             mWebView = sSharedWebView;
-            root.addView(mWebView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
+            buildCockpitPager(root);
             setContentView(root);
+            mPager.setCurrentItem(mWidgetMgr.getHomeIndex(), false);
             hideSystemUI();
             setupWebView();
         }
@@ -270,6 +280,39 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         } catch (Throwable t) {
             Log.e(TAG, "Failed to initialize ShineWaveEngine: " + t.getMessage(), t);
         }
+    }
+
+    private void buildCockpitPager(FrameLayout root) {
+        mWidgetMgr = new WidgetPageManager(this);
+        mWidgetMgr.setListener(new WidgetPageManager.Listener() {
+            @Override public void onPagingLocked(boolean locked) { if (mPager != null) mPager.setPagingEnabled(!locked); }
+            @Override public void onRequestAddMenu(int pageIndex) { if (mPager != null && mPager.getCurrentItem() == pageIndex) showAddMenu(); }
+            @Override public void onRequestPageManager() { showPageManager(); }
+        });
+        mPager = new CockpitPager(this);
+        mPager.addPage(mWebView, CockpitPager.TYPE_MAIN_3D, 0);
+        for (int i = 1; i < mWidgetMgr.getPageCount(); i++) {
+            View pv = mWidgetMgr.createPageView(i);
+            mPager.addPage(pv, CockpitPager.TYPE_WIDGET, mWidgetMgr.getPageId(i));
+        }
+        mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+        mPager.setOnPageChangeListener(new CockpitPager.OnPageChangeListener() {
+            @Override public void onPageSelected(int index, int type) { onCockpitPageSelected(index, type); }
+        });
+        mPager.setOnPageManagerClick(new Runnable() {
+            @Override public void run() { showPageManager(); }
+        });
+        root.addView(mPager, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        mAddFab = buildAddFab();
+        int fabSize = Math.max(96, CockpitLayout.dp(this, 56));
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(fabSize, fabSize);
+        fabLp.gravity = Gravity.BOTTOM | Gravity.END;
+        fabLp.rightMargin = Math.round(24f);
+        fabLp.bottomMargin = CockpitLayout.RESERVED_BOTTOM_PX + Math.round(24f);
+        mAddFab.setVisibility(View.GONE);
+        root.addView(mAddFab, fabLp);
     }
 
     private void stopShineWaveEngine() {
@@ -394,6 +437,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 sendBroadcast(new Intent("com.titan.pip.ACTION_HOME_PRESSED"));
             } catch (Throwable ignored) {}
             evalWebViewJs("if (typeof window.onLauncherBackPressed === 'function') { window.onLauncherBackPressed(); }");
+            if (mPager != null && mWidgetMgr != null) {
+                mPager.setCurrentItem(mWidgetMgr.getHomeIndex(), false);
+            }
         }
     }
 
@@ -401,8 +447,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
     protected void onResume() {
         super.onResume();
         mIsForeground = true;
+        if (mWidgetMgr != null) mWidgetMgr.onActivityResume();
         hideSystemUI();
-        evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
+        evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
         if (mLastAvmState >= 0) applyAvmOverlayStateToWebView(mLastAvmState != 0);
         pushShineWaveState();
         mClockSyncPushRunnable.run();
@@ -413,6 +460,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         super.onPause();
         boolean wasFg = mIsForeground;
         mIsForeground = false;
+        if (mWidgetMgr != null) mWidgetMgr.onActivityPause();
         if (wasFg && isFinishing()) {
             mFinishedWhileForeground = true;
             Log.i(TAG, "Detected task clear while launcher in foreground; scheduling instant warm restore");
@@ -428,7 +476,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemUI();
-            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
+            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
         }
     }
 
@@ -483,6 +531,215 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         return false;
     }
 
+    private View buildAddFab() {
+        TextView fab = new TextView(this);
+        fab.setText("+");
+        fab.setTextColor(0xFFE6E6E6);
+        fab.setTextSize(30f);
+        fab.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xFF1E1E1E);
+        bg.setStroke(3, 0xFF333333);
+        fab.setBackground(bg);
+        fab.setClickable(true);
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAddMenu(); }
+        });
+        return fab;
+    }
+
+    private boolean is3DPageActive() {
+        return mPager == null || mLastPageType == CockpitPager.TYPE_MAIN_3D;
+    }
+
+    private void onCockpitPageSelected(int index, int type) {
+        mLastPageType = type;
+        boolean is3D = type == CockpitPager.TYPE_MAIN_3D;
+        if (mWebView != null) {
+            mWebView.evaluateJavascript("if (typeof window.setCockpitPaused === 'function') "
+                    + "{ window.setCockpitPaused(" + (!is3D) + "); }", null);
+        }
+        if (mWidgetMgr != null) mWidgetMgr.setActivePage(index);
+        if (mAddFab != null) mAddFab.setVisibility(is3D ? View.GONE : View.VISIBLE);
+    }
+
+    private void showAddMenu() {
+        AddMenuDialog.show(this, new AddMenuDialog.Listener() {
+            @Override public void onAddWidget() {
+                WidgetPickerDialog.show(MainActivity.this,
+                        AppWidgetManager.getInstance(MainActivity.this),
+                        new WidgetPickerDialog.Listener() {
+                            @Override public void onPicked(String provider) {
+                                if (mWidgetMgr != null) mWidgetMgr.addWidget(provider);
+                            }
+                        });
+            }
+            @Override public void onAddApp() {
+                AppPickerDialog.show(MainActivity.this, false, null,
+                        new AppPickerDialog.Listener() {
+                            @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> apps) {
+                                if (apps == null || apps.isEmpty() || mWidgetMgr == null) return;
+                                GridItem.FolderApp a = apps.get(0);
+                                mWidgetMgr.addApp(a.packageName, a.activityName, a.label);
+                            }
+                        });
+            }
+            @Override public void onNewFolder() {
+                AppPickerDialog.show(MainActivity.this, true, null,
+                        new AppPickerDialog.Listener() {
+                            @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> apps) {
+                                if (apps == null || apps.isEmpty()) return;
+                                if (apps.size() == 1) {
+                                    GridItem.FolderApp a = apps.get(0);
+                                    if (mWidgetMgr != null) mWidgetMgr.addApp(a.packageName, a.activityName, a.label);
+                                    return;
+                                }
+                                promptFolderName(apps);
+                            }
+                        });
+            }
+        });
+    }
+
+    private void promptFolderName(final java.util.ArrayList<GridItem.FolderApp> apps) {
+        final LinearLayout panel = DarkPanel.panel(this);
+        panel.addView(DarkPanel.title(this, "Folder name"));
+        final EditText input = new EditText(this);
+        input.setText("Folder");
+        input.setSingleLine(true);
+        input.setTextColor(0xFFE0E0E0);
+        input.setTextSize(16f);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setBackground(DarkPanel.rounded(this, 0xFF1A1A1A, 10, 0xFF2A2A2A));
+        int pad = Math.round(12f);
+        input.setPadding(pad, pad, pad, pad);
+        panel.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(52f)));
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        TextView save = new TextView(this);
+        save.setText("Create");
+        save.setTextColor(0xFF0A0A0A);
+        save.setTextSize(15f);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(DarkPanel.rounded(this, 0xFF4DB6AC, 12, 0));
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String name = input.getText().toString().trim();
+                if (name.isEmpty()) name = "Folder";
+                if (mWidgetMgr != null) mWidgetMgr.createFolder(name, apps);
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(52f));
+        slp.topMargin = Math.round(10f);
+        panel.addView(save, slp);
+        holder[0] = DarkPanel.show(this, panel, true);
+    }
+
+    private void showPageManager() {
+        if (mPager == null || mWidgetMgr == null) return;
+        final int index = mPager.getCurrentItem();
+        final int type = mPager.getPageType(index);
+        boolean canAdd = mWidgetMgr.canAddPage();
+        boolean isHome = mWidgetMgr.getHomeIndex() == index;
+        boolean canDelete = type != CockpitPager.TYPE_MAIN_3D;
+        String title = "Page " + (index + 1) + " of " + mPager.getPageCount();
+        PageManagerBar.show(this, title, canAdd, isHome, canDelete, new PageManagerBar.Listener() {
+            @Override public void onAddPage() {
+                int newIndex = mWidgetMgr.addPage();
+                if (newIndex < 0) {
+                    Toast.makeText(MainActivity.this, "Page limit reached", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                View pageView = mWidgetMgr.createPageView(newIndex);
+                mPager.addPage(pageView, CockpitPager.TYPE_WIDGET, mWidgetMgr.getPageId(newIndex));
+                mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+                mPager.setCurrentItem(newIndex, true);
+            }
+            @Override public void onSetHome() {
+                mWidgetMgr.setHomeIndex(mPager.getCurrentItem());
+                mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+                Toast.makeText(MainActivity.this, "Home page set", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onDeletePage() {
+                int idx = mPager.getCurrentItem();
+                if (idx <= 0) return;
+                confirmDeletePage(idx);
+            }
+        });
+    }
+
+    /** Fast dark confirmation before a page and its widgets are removed. */
+    private void confirmDeletePage(final int index) {
+        final LinearLayout panel = DarkPanel.panel(this);
+        panel.addView(DarkPanel.title(this, "Delete page " + (index + 1) + "?"));
+
+        TextView msg = new TextView(this);
+        msg.setText("All widgets and shortcuts on this page will be removed.");
+        msg.setTextColor(DarkPanel.TEXT_DIM);
+        msg.setTextSize(13f);
+        msg.setPadding(CockpitLayout.dp(this, 6), 0, CockpitLayout.dp(this, 6),
+                CockpitLayout.dp(this, 10));
+        panel.addView(msg, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final Dialog[] holder = new Dialog[1];
+
+        TextView cancel = new TextView(this);
+        cancel.setText("Cancel");
+        cancel.setTextColor(DarkPanel.TEXT);
+        cancel.setTextSize(15f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(DarkPanel.rounded(this, DarkPanel.BG_ROW, 12, DarkPanel.BORDER));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                0, CockpitLayout.dp(this, 52), 1f);
+        clp.rightMargin = CockpitLayout.dp(this, 8);
+        row.addView(cancel, clp);
+
+        TextView del = new TextView(this);
+        del.setText("Delete");
+        del.setTextColor(Color.parseColor("#0A0A0A"));
+        del.setTextSize(15f);
+        del.setGravity(Gravity.CENTER);
+        del.setBackground(DarkPanel.rounded(this, DarkPanel.DANGER, 12, 0));
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                deletePageAt(index);
+            }
+        });
+        row.addView(del, new LinearLayout.LayoutParams(
+                0, CockpitLayout.dp(this, 52), 1f));
+
+        panel.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        holder[0] = DarkPanel.show(this, panel, true);
+    }
+
+    private void deletePageAt(int index) {
+        if (mPager == null || mWidgetMgr == null) return;
+        if (index <= 0 || index >= mPager.getPageCount()) return;
+        if (!mWidgetMgr.removePage(index)) return;
+        mPager.removePageAt(index);
+        mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+        if (mPager.getCurrentItem() >= mPager.getPageCount()) {
+            mPager.setCurrentItem(mPager.getPageCount() - 1, false);
+        }
+        mWidgetMgr.setActivePage(mPager.getCurrentItem());
+        mPager.invalidate();
+        Toast.makeText(this, "Page deleted", Toast.LENGTH_SHORT).show();
+    }
+
+
     private void setupWebView() {
         mWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         mWebView.setBackgroundColor(0xFF061014);
@@ -533,7 +790,14 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 super.onPageFinished(view, url);
                 MainActivity act = sActiveInstance != null ? sActiveInstance : MainActivity.this;
                 Log.i(TAG, "Startup: WebView page finished at " + (SystemClock.elapsedRealtime() - act.mStartupStartMs) + "ms");
-                view.evaluateJavascript("window.__cockpitPaused = " + (!act.mIsForeground) + "; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!act.mIsForeground) + "); }", null);
+                view.evaluateJavascript("window.__cockpitPaused = " + (!act.mIsForeground) + "; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!act.mIsForeground || !act.is3DPageActive()) + "); }", null);
+                try {
+                    float scale = act.getResources().getDisplayMetrics().widthPixels / 960f;
+                    int cssPx = Math.round(CockpitLayout.RESERVED_BOTTOM_PX / Math.max(0.1f, scale));
+                    view.evaluateJavascript("if (typeof window.setReservedBottomCss === 'function') "
+                            + "{ window.setReservedBottomCss(" + cssPx + "); }", null);
+                } catch (Throwable ignored) {
+                }
                 if (act.mLastAvmState >= 0) act.applyAvmOverlayStateToWebView(act.mLastAvmState != 0);
                 act.pushShineWaveState();
                 act.mClockSyncPushRunnable.run();
@@ -626,6 +890,14 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         @JavascriptInterface
         public void requestShineWaveState() {
             host().pushShineWaveState();
+        }
+
+        /** 3D canvas rectangle as view fractions, for the pager's car-vs-page swipe guard. */
+        @JavascriptInterface
+        public void set3DHitRect(final float left, final float top,
+                                 final float right, final float bottom) {
+            MainActivity h = host();
+            if (h.mPager != null) h.mPager.set3DHitRect(left, top, right, bottom);
         }
 
         @JavascriptInterface
@@ -1835,7 +2107,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
     private void applyAvmOverlayStateToWebView(final boolean active) {
         String js = "window.__avmOverlayActive = " + active + "; "
                 + "if (typeof window.setCameraOverlayActive === 'function') { window.setCameraOverlayActive(" + active + "); } "
-                + "if (!" + active + " && " + mIsForeground + " && typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); }";
+                + "if (!" + active + " && " + mIsForeground + " && typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); }";
         evalWebViewJs(js);
     }
 
@@ -1908,6 +2180,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (mWidgetMgr != null && mWidgetMgr.onActivityResult(requestCode, resultCode, data)) {
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_SETTINGS_BACKUP) {
             String json = mPendingBackupJson;

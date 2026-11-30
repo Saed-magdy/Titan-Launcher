@@ -1824,6 +1824,26 @@ var _paintQueued = false;
       window.__cockpitPaused = !!paused;
       syncCar3DPauseState();
     };
+    // Reserved climate-bar height, pushed from Android (physical px -> CSS px).
+    window.setReservedBottomCss = function(px) {
+      if (typeof px === 'number' && px > 0) {
+        document.documentElement.style.setProperty('--reserved-bottom', px + 'px');
+      }
+    };
+    // Report the 3D canvas rectangle to the pager as view fractions so a drag
+    // that starts on the car is kept for OrbitControls (car rotation).
+    window.report3DHitRect = function() {
+      try {
+        var c = document.getElementById('canvas-container');
+        if (!c || !window.AndroidBridge || !window.AndroidBridge.set3DHitRect) return;
+        var r = c.getBoundingClientRect();
+        var vw = window.innerWidth || 1;
+        var vh = window.innerHeight || 1;
+        window.AndroidBridge.set3DHitRect(r.left / vw, r.top / vh, r.right / vw, r.bottom / vh);
+      } catch (e) {}
+    };
+    window.addEventListener('resize', function() { window.report3DHitRect(); });
+    setTimeout(function() { window.report3DHitRect(); }, 900);
     window.setCameraOverlayActive = function(active) {
       window.__avmOverlayActive = !!active;
       syncCar3DPauseState();

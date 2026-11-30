@@ -18,6 +18,8 @@
       - The Android tools are found from the ANDROID_SDK_ROOT / ANDROID_HOME setting,
         or can be given with -SdkDir.
       - The signing key is given with -PlatformKey / -PlatformCert (or environment variables).
+        If .\platform\platform.pk8 and .\platform\platform.x509.pem exist, they are used
+        automatically, so a plain .\build_apk.ps1 produces an installable car build.
         Without a key, use -TestSign to sign with a throwaway test key (fine for checking that
         the build works, NOT for installing in the car as a system app).
       - The result is ONE file: bin\Titan_Launcher_v<version>.apk. Use -CopyTo to also copy it
@@ -36,15 +38,24 @@ param(
     [string]$SdkDir = $(
         if ($env:ANDROID_SDK_ROOT -and (Test-Path $env:ANDROID_SDK_ROOT)) { $env:ANDROID_SDK_ROOT }
         elseif ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) { $env:ANDROID_HOME }
+        elseif (Test-Path "$PSScriptRoot\android-tools") { (Resolve-Path "$PSScriptRoot\android-tools").Path }
         elseif (Test-Path "$PSScriptRoot\..\android-tools") { (Resolve-Path "$PSScriptRoot\..\android-tools").Path }
         else { $null }
     ),
     [string]$BuildToolsVersion = "28.0.3",
     # Car platform signing key and certificate (never commit these to git).
-    # If not given here, they come from TITAN_PLATFORM_KEY / TITAN_PLATFORM_CERT, or from your
-    # private build.local.ps1 file (see step 0 below).
-    [string]$PlatformKey = $env:TITAN_PLATFORM_KEY,
-    [string]$PlatformCert = $env:TITAN_PLATFORM_CERT,
+    [string]$PlatformKey = $(
+        if ($env:TITAN_PLATFORM_KEY -and (Test-Path $env:TITAN_PLATFORM_KEY)) { $env:TITAN_PLATFORM_KEY }
+        elseif (Test-Path "$PSScriptRoot\platform\platform.pk8") { (Resolve-Path "$PSScriptRoot\platform\platform.pk8").Path }
+        elseif (Test-Path "$PSScriptRoot\..\shine wave\shine wave\shine wave\app\platform\platform.pk8") { (Resolve-Path "$PSScriptRoot\..\shine wave\shine wave\shine wave\app\platform\platform.pk8").Path }
+        else { $null }
+    ),
+    [string]$PlatformCert = $(
+        if ($env:TITAN_PLATFORM_CERT -and (Test-Path $env:TITAN_PLATFORM_CERT)) { $env:TITAN_PLATFORM_CERT }
+        elseif (Test-Path "$PSScriptRoot\platform\platform.x509.pem") { (Resolve-Path "$PSScriptRoot\platform\platform.x509.pem").Path }
+        elseif (Test-Path "$PSScriptRoot\..\shine wave\shine wave\shine wave\app\platform\platform.x509.pem") { (Resolve-Path "$PSScriptRoot\..\shine wave\shine wave\shine wave\app\platform\platform.x509.pem").Path }
+        else { $null }
+    ),
     # Sign with a throwaway test key instead of the platform key.
     [switch]$TestSign,
     # Optional extra folders to copy the finished APK into.
@@ -66,14 +77,23 @@ $projDir = $PSScriptRoot
 
 # Private settings for THIS computer only (for example where the car's signing key is kept).
 # build.local.ps1 is ignored by git, so personal folders and key locations never reach GitHub.
-# To create it: copy build.local.example.ps1 to build.local.ps1 and fill in your own paths.
-# Anything given on the command line or in environment variables still wins.
+# Precedence: command line / environment > build.local.ps1 > .\platform\ (bundled key).
 $localSettings = Join-Path $projDir "build.local.ps1"
 if (Test-Path $localSettings) {
     $LocalPlatformKey = $null; $LocalPlatformCert = $null; $LocalSdkDir = $null
     . $localSettings
-    if (-not $PlatformKey -and $LocalPlatformKey) { $PlatformKey = $LocalPlatformKey }
-    if (-not $PlatformCert -and $LocalPlatformCert) { $PlatformCert = $LocalPlatformCert }
+    $autoKey = Join-Path $projDir "platform\platform.pk8"
+    $autoCert = Join-Path $projDir "platform\platform.x509.pem"
+    $keyIsBundled = $false
+    if ($PlatformKey -and (Test-Path $PlatformKey) -and (Test-Path $autoKey)) {
+        $keyIsBundled = ((Get-Item $PlatformKey).FullName -eq (Get-Item $autoKey).FullName)
+    }
+    $certIsBundled = $false
+    if ($PlatformCert -and (Test-Path $PlatformCert) -and (Test-Path $autoCert)) {
+        $certIsBundled = ((Get-Item $PlatformCert).FullName -eq (Get-Item $autoCert).FullName)
+    }
+    if ($LocalPlatformKey -and (-not $PlatformKey -or $keyIsBundled)) { $PlatformKey = $LocalPlatformKey }
+    if ($LocalPlatformCert -and (-not $PlatformCert -or $certIsBundled)) { $PlatformCert = $LocalPlatformCert }
     if (-not $SdkDir -and $LocalSdkDir) { $SdkDir = $LocalSdkDir }
     Write-Host "Using private settings from build.local.ps1" -ForegroundColor DarkGray
 }
@@ -110,9 +130,35 @@ foreach ($exe in @("java", "javac")) {
     }
 }
 
+# keytool is needed only for -TestSign. The Windows "javapath" shim folder often
+# exposes java/javac but not keytool, so look next to the real JDK as well.
+$keytool = $null
+$cmd = Get-Command keytool -ErrorAction SilentlyContinue
+if ($cmd) {
+    $keytool = $cmd.Source
+} else {
+    $candidates = @()
+    if ($env:JAVA_HOME) { $candidates += (Join-Path $env:JAVA_HOME "bin\keytool.exe") }
+    $javacPath = (Get-Command javac -ErrorAction SilentlyContinue).Source
+    if ($javacPath) {
+        $candidates += (Join-Path (Split-Path $javacPath) "keytool.exe")
+        $candidates += (Join-Path (Split-Path (Split-Path $javacPath)) "keytool.exe")
+    }
+    foreach ($root in @("$env:ProgramFiles\Java", "$env:ProgramFiles\Eclipse Adoptium",
+                        "$env:ProgramFiles\Microsoft", "${env:ProgramFiles(x86)}\Java")) {
+        if (Test-Path $root) {
+            $candidates += (Get-ChildItem $root -Filter keytool.exe -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty FullName)
+        }
+    }
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c)) { $keytool = $c; break }
+    }
+}
+
 if (-not $TestSign) {
     if (-not $PlatformKey -or -not (Test-Path $PlatformKey) -or -not $PlatformCert -or -not (Test-Path $PlatformCert)) {
-        Fail "Platform signing key not found. Pass -PlatformKey and -PlatformCert (or set TITAN_PLATFORM_KEY / TITAN_PLATFORM_CERT, or put them in build.local.ps1).`n  To only check that the build works, run again with -TestSign."
+        Fail "Platform signing key not found. Pass -PlatformKey and -PlatformCert (or set TITAN_PLATFORM_KEY / TITAN_PLATFORM_CERT).`n  To only check that the build works, run again with -TestSign."
     }
 }
 
@@ -153,18 +199,13 @@ if ($LASTEXITCODE -ne 0) { Fail "AAPT could not generate R.java" }
 #    unit; they let the code compile here and are NOT packed into the APK.
 # ---------------------------------------------------------------------------
 Write-Host "--- Step 2: Compiling Java sources (Java 8 bytecode) ---" -ForegroundColor Cyan
-$stubsSrcDir = Join-Path $projDir "compile_stubs"
-$stubFiles = if (Test-Path $stubsSrcDir) { @(Get-ChildItem -Path $stubsSrcDir -Filter "*.java" -Recurse | ForEach-Object { $_.FullName }) } else { @() }
-$cp = "$androidJar"
-if ($stubFiles.Count -gt 0) {
-    & javac -encoding UTF-8 --release 8 -g:none -nowarn -XDstringConcat=inline -cp "$androidJar" -d $stubsClassesDir $stubFiles
-    if ($LASTEXITCODE -ne 0) { Fail "javac could not compile the stubs" }
-    $cp = "$androidJar;$stubsClassesDir"
-}
+$stubFiles = Get-ChildItem -Path (Join-Path $projDir "compile_stubs") -Filter "*.java" -Recurse | ForEach-Object { $_.FullName }
+& javac -encoding UTF-8 --release 8 -g:none -nowarn -XDstringConcat=inline -cp "$androidJar" -d $stubsClassesDir $stubFiles
+if ($LASTEXITCODE -ne 0) { Fail "javac could not compile the stubs" }
 
 $javaFiles = @(Get-ChildItem -Path $srcDir -Filter "*.java" -Recurse | ForEach-Object { $_.FullName })
 $javaFiles += @(Get-ChildItem -Path $genDir -Filter "*.java" -Recurse | ForEach-Object { $_.FullName })
-& javac -encoding UTF-8 --release 8 -g:none -Xlint:-options -XDstringConcat=inline -cp $cp -d $classesDir $javaFiles
+& javac -encoding UTF-8 --release 8 -g:none -Xlint:-options -XDstringConcat=inline -cp "$androidJar;$stubsClassesDir" -d $classesDir $javaFiles
 if ($LASTEXITCODE -ne 0) { Fail "javac compilation failed (see the errors above)" }
 
 # ---------------------------------------------------------------------------
@@ -204,7 +245,7 @@ if ($LASTEXITCODE -ne 0) { Fail "zipalign failed" }
 # ---------------------------------------------------------------------------
 # 6. Sign
 # ---------------------------------------------------------------------------
-$finalApk = Join-Path $binDir "Titan_Launcher_v${verName}.apk"
+$finalApk = Join-Path $binDir "Titan_Launcher_v$verName.apk"
 if (Test-Path $finalApk) { Remove-Item $finalApk -Force }
 
 if ($TestSign) {
@@ -212,7 +253,8 @@ if ($TestSign) {
     # A throwaway key kept in bin\ (which git ignores). Created once, reused afterwards.
     $testKeystore = Join-Path $binDir "test-only.keystore"
     if (-not (Test-Path $testKeystore)) {
-        & keytool -genkeypair -keystore $testKeystore -storepass android -keypass android -alias test `
+        if (-not $keytool) { Fail "'keytool' not found. Set JAVA_HOME to a full JDK or add its bin folder to PATH." }
+        & $keytool -genkeypair -keystore $testKeystore -storepass android -keypass android -alias test `
             -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Titan Launcher TEST ONLY" | Out-Null
         if ($LASTEXITCODE -ne 0) { Fail "keytool could not create the test key" }
     }
@@ -232,13 +274,14 @@ foreach ($dest in $CopyTo) {
     Write-Host "Copied to: $dest" -ForegroundColor Green
 }
 
-# Auto-sync build to READY_FOR_CAR as #2 (never overwrites original 1_Titan_launcher_v...)
+# Auto-sync to READY_FOR_CAR and project roots if available
 $readyDir = Join-Path $projDir "..\READY_FOR_CAR"
 if (Test-Path $readyDir) {
-    Copy-Item $finalApk (Join-Path $readyDir "2_Titan_Launcher_v${verName}.apk") -Force
-    Write-Host "Auto-copied to READY_FOR_CAR\2_Titan_Launcher_v${verName}.apk" -ForegroundColor Green
+    Copy-Item $finalApk (Join-Path $readyDir "1_Titan_launcher_v$verName.apk") -Force
+    Copy-Item $finalApk (Join-Path $readyDir "1_Titan_launcher_v $verName.apk") -Force
+    Write-Host "Auto-copied to READY_FOR_CAR for vehicle update." -ForegroundColor Green
 }
-Copy-Item $finalApk (Join-Path $projDir "Titan_Launcher_v${verName}.apk") -Force
+Copy-Item $finalApk (Join-Path $projDir "Titan_launcher_v $verName.apk") -Force
 
 Write-Host "==========================================" -ForegroundColor Green
 Write-Host "BUILD SUCCESSFUL" -ForegroundColor Green
