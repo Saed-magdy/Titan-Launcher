@@ -47,6 +47,9 @@ param(
     [string]$PlatformCert = $env:TITAN_PLATFORM_CERT,
     # Sign with a throwaway test key instead of the platform key.
     [switch]$TestSign,
+    # Optional diagnostics Apps Script endpoint and token (kept out of git via build.local.ps1).
+    [string]$DiagEndpointUrl = $env:TITAN_DIAG_URL,
+    [string]$DiagEndpointToken = $env:TITAN_DIAG_TOKEN,
     # Optional extra folders to copy the finished APK into.
     [string[]]$CopyTo = @()
 )
@@ -71,10 +74,13 @@ $projDir = $PSScriptRoot
 $localSettings = Join-Path $projDir "build.local.ps1"
 if (Test-Path $localSettings) {
     $LocalPlatformKey = $null; $LocalPlatformCert = $null; $LocalSdkDir = $null
+    $LocalDiagEndpointUrl = $null; $LocalDiagEndpointToken = $null
     . $localSettings
     if (-not $PlatformKey -and $LocalPlatformKey) { $PlatformKey = $LocalPlatformKey }
     if (-not $PlatformCert -and $LocalPlatformCert) { $PlatformCert = $LocalPlatformCert }
     if (-not $SdkDir -and $LocalSdkDir) { $SdkDir = $LocalSdkDir }
+    if (-not $DiagEndpointUrl -and $LocalDiagEndpointUrl) { $DiagEndpointUrl = $LocalDiagEndpointUrl }
+    if (-not $DiagEndpointToken -and $LocalDiagEndpointToken) { $DiagEndpointToken = $LocalDiagEndpointToken }
     Write-Host "Using private settings from build.local.ps1" -ForegroundColor DarkGray
 }
 
@@ -145,6 +151,25 @@ Write-Host "Building Titan Launcher v$verName" -ForegroundColor Green
 Write-Host "--- Step 1: Running AAPT to generate R.java ---" -ForegroundColor Cyan
 & $aapt package -f -m -J $genDir -M $manifest -S $resDir -I $androidJar
 if ($LASTEXITCODE -ne 0) { Fail "AAPT could not generate R.java" }
+
+# Generate DiagnosticsSecrets.java into bin\gen\ so live credentials stay out of git.
+$diagGenDir = Join-Path $genDir "com\dongfeng\shinecockpit\diagnostics"
+New-Item -ItemType Directory -Force -Path $diagGenDir | Out-Null
+$escUrl = if ($DiagEndpointUrl) { $DiagEndpointUrl.Replace('\', '\\').Replace('"', '\"') } else { "" }
+$escTok = if ($DiagEndpointToken) { $DiagEndpointToken.Replace('\', '\\').Replace('"', '\"') } else { "" }
+$diagSecretsCode = @"
+package com.dongfeng.shinecockpit.diagnostics;
+
+final class DiagnosticsSecrets {
+    static final String ENDPOINT_URL = "$escUrl";
+    static final String ENDPOINT_TOKEN = "$escTok";
+    private DiagnosticsSecrets() {}
+}
+"@
+[System.IO.File]::WriteAllText((Join-Path $diagGenDir "DiagnosticsSecrets.java"), $diagSecretsCode, (New-Object System.Text.UTF8Encoding($false)))
+if (-not $escUrl -or -not $escTok) {
+    Write-Host "NOTE: Diagnostics endpoint/token not set in build.local.ps1 or env vars; remote upload will remain disabled in this build." -ForegroundColor Yellow
+}
 
 # ---------------------------------------------------------------------------
 # 2. Compile Java. "-encoding UTF-8" is important: the code contains Arabic text, and

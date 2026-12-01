@@ -653,6 +653,41 @@
             </div>
           </div>
         </div>
+
+        <!-- Support & Error Reports -->
+        <div style="margin-top: 22px;">
+          <div class="modal-sec-title" id="lbl-diag-sec">Support &amp; Error Reports</div>
+          <div class="lock-control-card" style="flex-direction: column; align-items: stretch; gap: 10px;">
+            <div class="lock-info-col">
+              <span class="toggle-label" id="lbl-diag-title">Report a problem</span>
+              <span class="lock-can-stat" id="desc-diag-title">A technical report (app version, device, app events, thread dump and optionally a screenshot) will be sent to the developer by email.</span>
+            </div>
+            <textarea class="text-input-field" id="diag-note" rows="3" maxlength="1500" placeholder="Type your problem description here..." style="resize: none; min-height: 64px; width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 10px; color: #e2e8f0; font-family: inherit; font-size: 13px;"></textarea>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button class="settings-btn" id="btn-diag-send" style="color: #93c5fd; font-weight: 800;" onclick="openDiagnosticsReview()">Send Report</button>
+              <button class="settings-btn" id="btn-diag-privacy" onclick="openPrivacyPolicy()">Privacy</button>
+            </div>
+            <div id="diag-status" class="lock-can-stat" style="min-height: 16px; font-size: 12px; color: #94a3b8;"></div>
+          </div>
+          <div class="lock-control-card" style="margin-top: 12px;">
+            <div class="lock-info-col">
+              <span class="toggle-label" id="lbl-diag-auto">Automatic freeze &amp; crash reports</span>
+              <span class="lock-can-stat" id="desc-diag-auto">Send a report automatically when the launcher freezes or crashes (thread dump + screenshot).</span>
+            </div>
+            <div class="lock-action-wrap">
+              <label class="switch"><input type="checkbox" id="chk-diag-auto" checked onchange="onDiagnosticsAutoChanged(this.checked)"><span class="slider-toggle"></span></label>
+            </div>
+          </div>
+          <div class="lock-control-card" style="margin-top: 12px;">
+            <div class="lock-info-col">
+              <span class="toggle-label" id="lbl-diag-shots">Attach a screenshot automatically</span>
+              <span class="lock-can-stat" id="desc-diag-shots">A screenshot of the screen at the moment of the freeze. May show what is currently on screen (song names, notifications).</span>
+            </div>
+            <div class="lock-action-wrap">
+              <label class="switch"><input type="checkbox" id="chk-diag-shots" checked onchange="onDiagnosticsShotsChanged(this.checked)"><span class="slider-toggle"></span></label>
+            </div>
+          </div>
+        </div>
       </div>
       
       <!-- Save Settings Button & Feedback -->
@@ -694,6 +729,74 @@
             <div class="credits-donate-desc" id="lbl-donate-desc">امسح الرمز بكاميرا الموبايل للدعم عبر Buy Me a Coffee أو InstaPay</div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- DIAGNOSTICS: REPORT REVIEW MODAL (preview + screenshot consent) -->
+  <div class="modal-overlay interactive" id="diag-review-modal" style="z-index: 155;" onclick="closeDiagnosticsReview(event)">
+    <div class="modal-box ltr-mode" id="diag-review-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title" id="m-diag-review-title">Send Problem Report</div>
+        <button type="button" class="modal-close" onclick="closeDiagnosticsReview()">&times;</button>
+      </div>
+      <div style="max-height: 64vh; overflow-y: auto; padding: 0 2px;">
+        <div class="modal-sec-title" id="lbl-diag-review-note">Your description</div>
+        <div class="lock-can-stat" id="diag-review-note-text" style="white-space: pre-wrap; word-break: break-word;"></div>
+        <div id="diag-review-shot-wrap" style="display:none; margin-top: 10px;">
+          <img id="diag-review-shot" src="" alt="Screenshot" style="width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);" />
+        </div>
+        <div class="modal-sec-title" id="lbl-diag-review-data">What will be sent</div>
+        <div class="lock-can-stat" id="diag-review-data" style="white-space: pre-wrap; word-break: break-word; font-size: 12px; color: #94a3b8;"></div>
+        <div id="diag-consent-row" style="margin-top: 12px; display: flex; gap: 10px; align-items: flex-start;">
+          <input type="checkbox" id="chk-diag-consent" onchange="updateDiagnosticsSendState()" style="margin-top: 4px;" />
+          <label for="chk-diag-consent" style="font-size: 12px; color: #cbd5e1; padding-top: 2px; cursor: pointer;">
+            <span id="lbl-diag-consent">Include the screenshot shown above with this report (optional).</span>
+          </label>
+        </div>
+        <div id="diag-review-status" class="lock-can-stat" style="margin-top: 10px; min-height: 16px; font-size: 12px; color: #94a3b8;"></div>
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 12px;">
+        <button type="button" class="settings-btn" id="btn-diag-review-cancel" style="flex: 1;" onclick="closeDiagnosticsReview()">Cancel</button>
+        <button type="button" class="settings-btn" id="btn-diag-review-send" style="flex: 1; color: #93c5fd; font-weight: 800;" onclick="confirmSendDiagnosticsReport()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DIAGNOSTICS: PRIVACY POLICY MODAL -->
+  <div class="modal-overlay interactive" id="privacy-modal" onclick="closePrivacyPolicy(event)" style="z-index: 156;">
+    <div class="modal-box ltr-mode" id="privacy-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title" id="m-privacy-title">Privacy Policy</div>
+        <button type="button" class="modal-close" onclick="closePrivacyPolicy()">&times;</button>
+      </div>
+      <div id="privacy-content" style="max-height: 60vh; overflow-y: auto; padding: 0 2px; font-size: 13px; color: #cbd5e1; line-height: 1.55;"></div>
+      <div style="display: flex; gap: 10px; margin-top: 12px;">
+        <button type="button" class="settings-btn" id="btn-privacy-close" style="flex: 1;" onclick="closePrivacyPolicy()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DIAGNOSTICS: FIRST-LAUNCH NOTICE MODAL -->
+  <div class="modal-overlay interactive" id="diag-notice-modal" style="z-index: 157;" onclick="closeDiagnosticsNotice(null, event)">
+    <div class="modal-box ltr-mode" id="diag-notice-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title" id="m-diag-notice-title">Titan Diagnostics</div>
+        <button type="button" class="modal-close" onclick="closeDiagnosticsNotice(null)">&times;</button>
+      </div>
+      <div id="diag-notice-text" style="font-size: 13px; color: #cbd5e1; line-height: 1.55;"></div>
+      <div class="lock-control-card" style="margin-top: 12px; flex-direction: column; align-items: stretch; gap: 10px;">
+        <div class="lock-info-col">
+          <span class="toggle-label" id="lbl-diag-auto-n">Automatic freeze &amp; crash reports</span>
+        </div>
+        <div class="lock-action-wrap">
+          <label class="switch"><input type="checkbox" id="chk-diag-auto-n" checked onchange="onDiagnosticsAutoChanged(this.checked)"><span class="slider-toggle"></span></label>
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 14px;">
+        <button type="button" class="settings-btn" id="btn-diag-notice-keep" style="flex: 1;" onclick="closeDiagnosticsNotice(true)">OK, keep enabled</button>
+        <button type="button" class="settings-btn" id="btn-diag-notice-off" style="flex: 1;" onclick="closeDiagnosticsNotice(false)">Turn off</button>
       </div>
     </div>
   </div>

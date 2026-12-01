@@ -305,8 +305,10 @@ public final class QingganAudioPolicyBridge {
             Object res = m.invoke(mgr, policyListenerProxy, STREAM_MUSIC);
             Log.i(TAG, "requestAudioPolicy(3) music returned: " + res);
             currentRoutingStream = STREAM_MUSIC;
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("audio", "routeToMusic accepted");
         } catch (Throwable t) {
             Log.w(TAG, "routeToMusic failed: " + t.getMessage());
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("audio", "routeToMusic failed " + t.getMessage());
         }
     }
 
@@ -355,9 +357,12 @@ public final class QingganAudioPolicyBridge {
             if (accepted) {
                 currentRoutingStream = STREAM_RADIO;
             }
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("audio", "requestAudioPolicy stream=" + policyType + " accepted=" + accepted
+                    + " manager=" + mgr);
             ensureRadioStreamAudible(mgr);
         } catch (Throwable t) {
             Log.w(TAG, "routeToRadio failed: " + t.getMessage());
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("audio", "routeToRadio failed " + t.getMessage());
         }
     }
 
@@ -370,6 +375,7 @@ public final class QingganAudioPolicyBridge {
             m.invoke(mgr);
             Log.i(TAG, "abandonAudioPolicy() called");
             currentRoutingStream = -1;
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("audio", "abandonCurrentPolicy");
         } catch (Throwable ignored) {
             try {
                 Method m = managerClass.getMethod("abandonAudioPolicy", policyListenerClass);

@@ -2,21 +2,37 @@
 
 ## Release v2.1.8 — 2026-12-01
 
-### العربية
+### العربية (Arabic)
 
-#### إصلاح تجمد تغيير مصدر الصوت
-- إزالة القفل الذي كان يُمسك أثناء استدعاء `AudioPolicyManager` التابع للنظام، وهو السبب المباشر لتجمد الواجهة عند تبديل المصدر.
-- تنفيذ كل أوامر توجيه الصوت على خيط خلفي واحد وبالترتيب، فلا تنتظر واجهة التطبيق خدمة الصوت أبدًا.
-- إذا تأخرت تهيئة خدمة الصوت، يُنفَّذ الطلب بأفضل جهد أو يُهمَل بعد مهلة قصيرة بدلًا من تعليق التطبيق.
-- تأجيل تفعيل المصدر المحفوظ خطوة واحدة بعد بدء التطبيق بدلًا من تنفيذه داخل الـconstructor.
+#### أبرز التحسينات والإصلاحات
+- **حل مشكلة تجمّد الشاشة عند تشغيل أو تبديل مصادر الصوت:** تمت معالجة مشكلة التجمّد المفاجئ التي كانت تظهر أحياناً أثناء تشغيل الراديو أو الانتقال بين مصادر الصوت (راديو السيارة، البلوتوث، الموسيقى، التطبيقات الخارجية)، مع بداية تشغيل أسرع وأكثر سلاسة للواجهة.
+- **نظام جديد للإبلاغ عن المشاكل والتشخيص التلقائي:**
+  - يمكنك الآن إرسال بلاغ بأي مشكلة مباشرة من **الإعدادات ← الدعم وتقارير الأخطاء** مع إمكانية كتابة وصف مختصر ومراجعة ما سيتم إرساله قبل الإرسال.
+  - في حال تجمّد الواجهة أو توقف التطبيق بشكل مفاجئ، يمكن للتطبيق إرسال تقرير تلقائي يساعدنا على اكتشاف المشكلة وإصلاحها بسرعة.
+  - في حالة عدم وجود إنترنت في السيارة، يُحفظ البلاغ تلقائياً ويُرسل بمجرد عودة الاتصال.
+- **تحكم كامل بالخصوصية:**
+  - تظهر رسالة تعريفية واضحة عند أول تشغيل تتيح لك إبقاء التقارير التلقائية مفعّلة أو إيقافها فوراً.
+  - يمكنك في أي وقت تفعيل أو إيقاف التقارير التلقائية أو لقطات الشاشة من الإعدادات.
+  - عند إرسال بلاغ يدوي، تظهر لك لقطة الشاشة أولاً ولك حرية اختيار إرفاقها أو إرسال البلاغ بدون صورة.
+  - يتم تنقية البيانات تلقائياً قبل الإرسال لحماية خصوصيتك، ولا يتم جمع جهات الاتصال أو الرسائل أو الموقع أو كلمات المرور.
+- **دعم كامل للغات:** واجهة البلاغات والخصوصية مترجمة بالكامل بالعربية والإنجليزية والروسية مع دعم الاتجاه من اليمين إلى اليسار للغة العربية.
+
+---
 
 ### English
 
-#### Source-switch freeze fix
-- Removed the bridge lock held across OEM `AudioPolicyManager` calls — the direct cause of the UI freeze when changing audio source.
-- All audio routing calls now run in order on a single background thread; the UI thread never waits on them.
-- If the OEM audio service is slow to initialize, the app proceeds best-effort or drops the request after a short timeout instead of hanging.
-- The saved source is activated one main-loop tick after startup instead of inside the constructor.
+#### Highlights & Fixes
+- **Fixed Screen Freeze When Starting or Switching Audio Sources:** Resolved the occasional interface freeze when opening the car radio or switching between audio sources (Car Radio, Bluetooth, Local Music, External Apps), making startup and audio switching noticeably smoother.
+- **New In-App Problem Reporting & Automatic Diagnostics:**
+  - You can now report any issue directly from **Settings → Support & Error Reports**, write a short note, and review the summary before sending.
+  - If the screen ever freezes or the app closes unexpectedly, Titan Launcher can automatically send a brief diagnostic report to help us fix issues faster.
+  - If the car is offline, reports are saved safely and sent automatically once internet returns.
+- **Full Privacy Control:**
+  - A clear one-time notice on first launch lets you keep automatic reports on or turn them off immediately.
+  - You can toggle automatic reports and automatic screenshots on or off anytime in Settings.
+  - For manual reports, you can preview the screenshot first and choose whether to include it or send the report without a screenshot.
+  - Personal details are automatically scrubbed before sending, and contacts, messages, location, or passwords are never collected.
+- **Full Multilingual Support:** The reporting screens and privacy notice are fully available in Arabic (with RTL layout), English, and Russian.
 
 ---
 

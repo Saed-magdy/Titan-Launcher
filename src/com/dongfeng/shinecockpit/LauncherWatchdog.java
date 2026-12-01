@@ -39,6 +39,10 @@ public final class LauncherWatchdog {
             @Override
             public void uncaughtException(Thread thread, Throwable throwable) {
                 Log.e(TAG, "FATAL CRASH DETECTED in thread " + (thread != null ? thread.getName() : "unknown"), throwable);
+                try {
+                    com.dongfeng.shinecockpit.diagnostics.CrashReporter.capture(appCtx, throwable);
+                } catch (Throwable ignored) {
+                }
                 handleFatalCrashAndRecovery(appCtx, "UncaughtException: " + (throwable != null ? throwable.getMessage() : "null"));
                 if (defaultHandler != null) {
                     defaultHandler.uncaughtException(thread, throwable);

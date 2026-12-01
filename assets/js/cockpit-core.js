@@ -692,7 +692,10 @@ function setLanguage(lang) {
     document.getElementById('settings-restore-box'),
     document.querySelector('#tpms-confirm-modal .modal-box'),
     document.querySelector('#quick-app-select-modal .modal-box'),
-    document.getElementById('fuel-warn-box')
+    document.getElementById('fuel-warn-box'),
+    document.getElementById('diag-review-box'),
+    document.getElementById('privacy-box'),
+    document.getElementById('diag-notice-box')
   ];
 
   if (bAr) bAr.classList.toggle('active', lang === 'ar');
@@ -743,6 +746,9 @@ function setLanguage(lang) {
   if (typeof renderQuickAppsDeck === 'function') renderQuickAppsDeck();
   if (typeof window.refreshShineWaveLanguage === 'function') {
     window.refreshShineWaveLanguage();
+  }
+  if (typeof window.refreshDiagnosticsLanguage === 'function') {
+    window.refreshDiagnosticsLanguage();
   }
 
   idleRenderCountdown = 120;

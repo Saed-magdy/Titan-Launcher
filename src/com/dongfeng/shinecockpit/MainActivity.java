@@ -38,6 +38,8 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog;
+import com.dongfeng.shinecockpit.diagnostics.DiagnosticsManager;
 import com.dongfeng.shinecockpit.shinewave.core.AudioSourceType;
 import com.dongfeng.shinecockpit.shinewave.core.ShineWaveEngine;
 
@@ -61,8 +63,19 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
 
     private static android.content.MutableContextWrapper sWebViewContext;
     private static WebView sSharedWebView;
-    private static volatile MainActivity sActiveInstance;
-    private static volatile boolean sRestoreScheduled = false;
+    public static volatile MainActivity sActiveInstance;
+    public static volatile boolean sRestoreScheduled = false;
+
+    /** Public accessor for background helper threads (diagnostics watchdog). */
+    public static MainActivity getActiveInstance() {
+        return sActiveInstance;
+    }
+
+    /** True while the launcher activity is on screen. */
+    public static boolean isUiForeground() {
+        MainActivity act = sActiveInstance;
+        return act != null && act.mIsForeground;
+    }
 
     private long mStartupStartMs;
     private boolean mFinishedWhileForeground = false;
@@ -129,6 +142,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         public void onReceive(Context context, Intent intent) {
             evalWebViewJs("window.syncConnectivityFromAndroid && window.syncConnectivityFromAndroid();");
             OfflineTimeKeeper.enforceTimeZoneAndClock(MainActivity.this, "connectivity", mClockSyncPushRunnable);
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsManager.onNetworkAvailable(context);
         }
     };
 
@@ -185,6 +199,11 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         Log.i(TAG, "Startup: onCreate started");
 
         LauncherWatchdog.install(this, mHandler);
+        try {
+            DiagnosticsManager.init(this);
+        } catch (Throwable t) {
+            android.util.Log.w("DongfengCockpit", "DiagnosticsManager init failed: " + t.getMessage());
+        }
         OfflineTimeKeeper.enforceTimeZoneAndClock(this, "onCreate", mClockSyncPushRunnable);
         mHandler.postDelayed(new Runnable() {
             @Override
@@ -352,7 +371,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         }
     }
 
-    private void evalWebViewJs(final String script) {
+    public void evalWebViewJs(final String script) {
         if (mWebView == null || script == null) return;
         if (Looper.myLooper() == Looper.getMainLooper()) {
             mWebView.evaluateJavascript(script, null);
@@ -1196,6 +1215,42 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         public void resetTrip(final String which) {
             MainActivity h = host();
             if (h.mTrip != null) h.mTrip.reset("b".equals(which) ? 1 : 0);
+        }
+
+        /* ===================== Diagnostics / Error Reporting ===================== */
+        @JavascriptInterface
+        public String getDiagnosticsInfo() {
+            return DiagnosticsManager.getInfoJson(host()).toString();
+        }
+
+        @JavascriptInterface
+        public boolean setDiagnosticsAutoReports(final boolean enabled) {
+            return DiagnosticsManager.setAutoReportsEnabled(host(), enabled);
+        }
+
+        @JavascriptInterface
+        public boolean setDiagnosticsAutoScreenshots(final boolean enabled) {
+            return DiagnosticsManager.setAutoScreenshotsEnabled(host(), enabled);
+        }
+
+        @JavascriptInterface
+        public String previewDiagnosticsReport(final String note) {
+            return DiagnosticsManager.preview(host(), note).toString();
+        }
+
+        @JavascriptInterface
+        public void requestDiagnosticsPreview(final String note) {
+            DiagnosticsManager.previewAsync(host(), note == null ? "" : note);
+        }
+
+        @JavascriptInterface
+        public void sendDiagnosticsReport(final String note, final boolean includeScreenshot) {
+            DiagnosticsManager.sendAsync(host(), note == null ? "" : note, includeScreenshot);
+        }
+
+        @JavascriptInterface
+        public void markDiagnosticsNoticeSeen() {
+            DiagnosticsManager.markNoticeSeen(host());
         }
     }
 

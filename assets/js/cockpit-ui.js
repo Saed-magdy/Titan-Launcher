@@ -2872,6 +2872,474 @@
     setInterval(window.syncConnectivityFromAndroid, 10000);
     setInterval(window.pollNativeClockSync, 15000);
 
+    /* ========================================================
+       DIAGNOSTICS / ERROR REPORTS
+       ======================================================== */
+    const DIAG_TEXTS = {
+      ar: {
+        'lbl-diag-sec': 'الدعم وتقارير الأخطاء',
+        'lbl-diag-title': 'الإبلاغ عن مشكلة',
+        'desc-diag-title': 'يتم إرسال تقرير فني (إصدار التطبيق، حالة الجهاز، سجل أحداث اللانشر، حالة الخيوط، ولقطة شاشة اختيارية) إلى المطور عبر البريد الإلكتروني.',
+        'notePlaceholder': 'اكتب وصف المشكلة هنا...',
+        'btn-diag-send': 'إرسال بلاغ',
+        'btn-diag-privacy': 'الخصوصية',
+        'lbl-diag-auto': 'تقارير التجميد والانهيار التلقائية',
+        'desc-diag-auto': 'إرسال تقرير فني تلقائياً إذا تجمّدت الواجهة أو توقف التطبيق بشكل مفاجئ.',
+        'lbl-diag-shots': 'إرفاق لقطة شاشة تلقائياً',
+        'desc-diag-shots': 'التقاط صورة للشاشة لحظة التجميد لمساعدتنا في التشخيص؛ قد تُظهر ما هو معروض حالياً على الشاشة.',
+        'm-diag-review-title': 'مراجعة وإرسال بلاغ مشكلة',
+        'lbl-diag-review-note': 'وصف المشكلة',
+        'lbl-diag-review-data': 'البيانات التي سيتم إرسالها',
+        'lbl-diag-consent': 'أوافق على إرفاق لقطة الشاشة الموضحة أعلاه مع هذا التقرير (اختياري).',
+        'consentOk': 'سيتم إرسال لقطة الشاشة الموضحة أعلاه مع التقرير.',
+        'btn-diag-review-cancel': 'إلغاء',
+        'btn-diag-review-send': 'إرسال التقرير',
+        'm-diag-notice-title': 'تشخيص أعطال Titan',
+        'lbl-diag-auto-n': 'تقارير التجميد والانهيار التلقائية',
+        'btn-diag-notice-keep': 'موافق، إبقاء التفعيل',
+        'btn-diag-notice-off': 'إيقاف',
+        'm-privacy-title': 'سياسة الخصوصية',
+        'btn-privacy-close': 'إغلاق',
+        'noticeText': 'يمكن لتطبيق Titan Launcher إرسال تقرير فني مختصر تلقائياً إذا تجمّدت الواجهة أو حدث توقف مفاجئ، لمساعدتنا على اكتشاف الأعطال وإصلاحها بسرعة. يمكنك إيقاف هذه الميزة في أي وقت من الإعدادات.',
+        'privacyHtml': '<p><b>لماذا نجمع هذه البيانات؟</b> يحتفظ اللانشر بسجل فني مختصر لأحداث التشغيل (تبديل مصادر الصوت، توجيه الصوت، ضبط الراديو) لتشخيص أسباب التجميد والأعطال وإصلاحها.</p><p><b>ما البيانات التي يتم جمعها؟</b> إصدار التطبيق، طراز الشاشة وإصدار أندرويد، حالة الذاكرة والتخزين والشبكة، مصدر الصوت الحالي، آخر أحداث اللانشر، سجل الخيوط والأعطال المنقّى، ولقطة شاشة عند التجميد (إن كانت مفعّلة).</p><p><b>تنقية الخصوصية:</b> يتم حذف مسارات الملفات، عناوين MAC وIP، البريد الإلكتروني، وبيانات الوسائط والشبكات تلقائياً من السجلات قبل الإرسال. لا نجمع أبداً جهات الاتصال أو الرسائل أو الموقع الجغرافي أو رقم الشاسيه (VIN) أو أي كلمات مرور.</p><p><b>الموافقة على لقطات الشاشة:</b> في البلاغات اليدوية تظهر لك لقطة الشاشة أولاً ولا يتم إرفاقها إلا إذا قمت بتفعيل خيار الموافقة، ويمكنك إرسال البلاغ بدون صورة. وفي التقارير التلقائية يمكنك إيقاف لقطات الشاشة أو التقارير بالكامل من الإعدادات في أي وقت.</p><p><b>مدة الاحتفاظ:</b> تُحفظ التقارير لدى المطور لمدة أقصاها 90 يوماً لغرض التشخيص ثم تُحذف.</p><p><b>للتواصل:</b> saedmagdysms@gmail.com</p><p>آخر تحديث: 2026-12-01</p>',
+        'status_idle': 'جاهز',
+        'status_preparing': 'جاري تجهيز المعاينة...',
+        'status_sending': 'جاري الإرسال...',
+        'status_sent': 'تم الإرسال بنجاح',
+        'status_queued': 'تم الحفظ وسيُرسل عند توفر الإنترنت',
+        'status_error': 'تعذّر إرسال التقرير',
+        'status_not_configured': 'خدمة التقارير غير مفعّلة في هذه النسخة',
+        'send_toast': 'جاري إرسال التقرير...',
+        'sent_toast': '✓ تم إرسال التقرير بنجاح',
+        'error_toast': 'تعذّر إرسال التقرير، حاول لاحقاً',
+        'queued_toast': 'تم حفظ التقرير وسيُرسل تلقائياً عند الاتصال بالإنترنت',
+        'not_configured_toast': 'خدمة التقارير غير مفعّلة في هذه النسخة',
+        'descSummary': 'ملخص البيانات الفنية',
+        'no_note': '(لا توجد ملاحظة)',
+        'auto_on_toast': 'تم تفعيل التقارير التلقائية',
+        'auto_off_toast': 'تم إيقاف التقارير التلقائية',
+        'shots_on_toast': 'تم تفعيل لقطات الشاشة التلقائية',
+        'shots_off_toast': 'تم إيقاف لقطات الشاشة التلقائية',
+        'eventsCount': 'الأحداث المسجّلة',
+        'reportSize': 'حجم التقرير'
+      },
+      en: {
+        'lbl-diag-sec': 'Support & Error Reports',
+        'lbl-diag-title': 'Report a problem',
+        'desc-diag-title': 'A technical report (app version, device state, launcher events, thread dump and an optional screenshot) will be sent to the developer by email.',
+        'notePlaceholder': 'Type your problem description here...',
+        'btn-diag-send': 'Send Report',
+        'btn-diag-privacy': 'Privacy',
+        'lbl-diag-auto': 'Automatic freeze & crash reports',
+        'desc-diag-auto': 'Send a technical report automatically when the launcher freezes or crashes.',
+        'lbl-diag-shots': 'Attach a screenshot automatically',
+        'desc-diag-shots': 'Captures the screen at the moment of a freeze; it may show what is currently visible on screen.',
+        'm-diag-review-title': 'Review & Send Problem Report',
+        'lbl-diag-review-note': 'Your description',
+        'lbl-diag-review-data': 'What will be sent',
+        'lbl-diag-consent': 'Include the screenshot shown above with this report (optional).',
+        'consentOk': 'The screenshot shown above will be attached to this report.',
+        'btn-diag-review-cancel': 'Cancel',
+        'btn-diag-review-send': 'Send Report',
+        'm-diag-notice-title': 'Titan Diagnostics',
+        'lbl-diag-auto-n': 'Automatic freeze & crash reports',
+        'btn-diag-notice-keep': 'OK, keep enabled',
+        'btn-diag-notice-off': 'Turn off',
+        'm-privacy-title': 'Privacy Policy',
+        'btn-privacy-close': 'Close',
+        'noticeText': 'Titan Launcher can automatically send a short technical diagnostic report if the interface freezes or the app crashes, helping us find and fix issues faster. You can turn this off at any time from Settings.',
+        'privacyHtml': '<p><b>Why we collect data:</b> the launcher keeps a short technical event log (source switches, audio routing, radio tuning) so we can diagnose freezes and crashes.</p><p><b>What is collected:</b> app version, device model and Android version, memory/storage/network state, current audio source, recent launcher events, sanitized thread dumps/logs, and (when enabled) a screen capture.</p><p><b>Privacy scrubbing:</b> file paths, MAC/IP addresses, email addresses, and media/network metadata fields are automatically redacted from logs before upload. We never collect contacts, messages, location, VIN/IMEI, or passwords.</p><p><b>Consent:</b> for manual reports, you preview the screenshot first and it is only attached if you tick the optional checkbox—you can still send the report without a screenshot. Automatic reports and screenshots can be turned off anytime in Settings.</p><p><b>Retention:</b> reports are kept by the developer for up to 90 days for troubleshooting, then deleted.</p><p><b>Contact:</b> saedmagdysms@gmail.com</p><p>Last updated: 2026-12-01.</p>',
+        'status_idle': 'Idle',
+        'status_preparing': 'Preparing preview...',
+        'status_sending': 'Sending...',
+        'status_sent': 'Sent',
+        'status_queued': 'Queued for delivery',
+        'status_error': 'Delivery failed',
+        'status_not_configured': 'Diagnostics endpoint not configured in this build',
+        'send_toast': 'Sending report...',
+        'sent_toast': '✓ Report sent',
+        'error_toast': 'Report delivery failed',
+        'queued_toast': 'Report saved and will send when online',
+        'not_configured_toast': 'Diagnostics endpoint not configured in this build',
+        'descSummary': 'Technical data summary',
+        'no_note': '(No description)',
+        'auto_on_toast': 'Automatic reports enabled',
+        'auto_off_toast': 'Automatic reports disabled',
+        'shots_on_toast': 'Automatic screenshots enabled',
+        'shots_off_toast': 'Automatic screenshots disabled',
+        'eventsCount': 'Events captured',
+        'reportSize': 'Report size'
+      },
+      ru: {
+        'lbl-diag-sec': 'Поддержка и отчёты об ошибках',
+        'lbl-diag-title': 'Сообщить о проблеме',
+        'desc-diag-title': 'Технический отчёт (версия приложения, состояние устройства, события лаунчера, дамп потоков и при желании скриншот) будет отправлен разработчику по почте.',
+        'notePlaceholder': 'Опишите проблему здесь...',
+        'btn-diag-send': 'Отправить отчёт',
+        'btn-diag-privacy': 'Конфиденциальность',
+        'lbl-diag-auto': 'Автоотчёты о зависаниях и сбоях',
+        'desc-diag-auto': 'Автоматически отправлять технический отчёт при зависании интерфейса или сбое приложения.',
+        'lbl-diag-shots': 'Автоматически прикреплять скриншот',
+        'desc-diag-shots': 'Снимок экрана в момент зависания; на нём может быть видно то, что отображалось на экране.',
+        'm-diag-review-title': 'Проверка и отправка отчёта',
+        'lbl-diag-review-note': 'Ваше описание',
+        'lbl-diag-review-data': 'Что будет отправлено',
+        'lbl-diag-consent': 'Прикрепить показанный выше скриншот к этому отчёту (необязательно).',
+        'consentOk': 'Показанный выше скриншот будет прикреплён к отчёту.',
+        'btn-diag-review-cancel': 'Отмена',
+        'btn-diag-review-send': 'Отправить',
+        'm-diag-notice-title': 'Диагностика Titan',
+        'lbl-diag-auto-n': 'Автоотчёты о зависаниях и сбоях',
+        'btn-diag-notice-keep': 'ОК, оставить включённым',
+        'btn-diag-notice-off': 'Выключить',
+        'm-privacy-title': 'Политика конфиденциальности',
+        'btn-privacy-close': 'Закрыть',
+        'noticeText': 'Titan Launcher может автоматически отправлять краткий технический отчёт при зависании интерфейса или сбое, чтобы быстрее находить и исправлять ошибки. Вы можете отключить это в любой момент в Настройках.',
+        'privacyHtml': '<p><b>Зачем собираются данные:</b> лаунчер ведёт краткий технический журнал событий (переключение источников звука, маршрутизация аудио, настройка радио) для диагностики зависаний и сбоев.</p><p><b>Что собирается:</b> версия приложения, модель устройства и версия Android, состояние памяти/хранилища/сети, текущий источник звука, последние события лаунчера, очищенные логи и дампы потоков, а также скриншот (если разрешено).</p><p><b>Очистка личных данных:</b> пути к файлам, MAC/IP-адреса, адреса электронной почты и метаданные медиа/сетей автоматически удаляются из логов до отправки. Контакты, сообщения, геолокация, VIN/IMEI и пароли никогда не собираются.</p><p><b>Согласие:</b> при ручной отправке вы сначала видите скриншот — он прикрепляется только при установленной галочке, а отчёт можно отправить и без него. Автоотчёты и скриншоты можно отключить в Настройках.</p><p><b>Хранение:</b> отчёты хранятся у разработчика до 90 дней для устранения ошибок, затем удаляются.</p><p><b>Контакт:</b> saedmagdysms@gmail.com</p><p>Обновлено: 2026-12-01.</p>',
+        'status_idle': 'Готово',
+        'status_preparing': 'Подготовка предпросмотра...',
+        'status_sending': 'Отправка...',
+        'status_sent': 'Отправлено',
+        'status_queued': 'Сохранено в очередь отправки',
+        'status_error': 'Ошибка отправки',
+        'status_not_configured': 'Сервер отчётов не настроен в этой сборке',
+        'send_toast': 'Отправка отчёта...',
+        'sent_toast': '✓ Отчёт отправлен',
+        'error_toast': 'Не удалось отправить отчёт',
+        'queued_toast': 'Отчёт сохранён и будет отправлен при появлении сети',
+        'not_configured_toast': 'Сервер отчётов не настроен в этой сборке',
+        'descSummary': 'Сводка технических данных',
+        'no_note': '(Без описания)',
+        'auto_on_toast': 'Автоотчёты включены',
+        'auto_off_toast': 'Автоотчёты выключены',
+        'shots_on_toast': 'Автоскриншоты включены',
+        'shots_off_toast': 'Автоскриншоты выключены',
+        'eventsCount': 'Записано событий',
+        'reportSize': 'Размер отчёта'
+      }
+    };
+
+    function diagTxt(key) {
+      var dict = (state.lang && DIAG_TEXTS[state.lang]) ? DIAG_TEXTS[state.lang] : DIAG_TEXTS.en;
+      if (dict && dict[key] !== undefined && dict[key] !== null) return String(dict[key]);
+      if (DIAG_TEXTS.en[key] !== undefined && DIAG_TEXTS.en[key] !== null) return String(DIAG_TEXTS.en[key]);
+      return key;
+    }
+
+    var diagInfo = null;
+    var diagStatusMap = {};
+    var diagPreviewNote = '';
+    var diagPreviewLoading = false;
+    var diagHasShot = false;
+    var diagLastSentToastAt = 0;
+
+    function diagLoadInfo() {
+      if (!(window.AndroidBridge && typeof window.AndroidBridge.getDiagnosticsInfo === 'function')) return null;
+      try {
+        var raw = window.AndroidBridge.getDiagnosticsInfo();
+        var info = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
+        diagInfo = info;
+        return info;
+      } catch (e) { return null; }
+    }
+
+    function updateDiagnosticsStatusText() {
+      var status = 'idle';
+      if (diagInfo && diagInfo.state) {
+        status = String(diagInfo.state).split('|')[0] || 'idle';
+      }
+      if (status === 'none' || status === 'unavailable') status = 'idle';
+      var text = diagTxt('status_' + status);
+      var statusEl = document.getElementById('diag-status');
+      if (statusEl) statusEl.innerText = text;
+      var reviewStatusEl = document.getElementById('diag-review-status');
+      if (reviewStatusEl && !diagPreviewLoading) reviewStatusEl.innerText = text;
+    }
+
+    function refreshDiagnosticsLanguage() {
+      try {
+        var ids = [
+          'lbl-diag-sec', 'lbl-diag-title', 'desc-diag-title',
+          'btn-diag-send', 'btn-diag-privacy',
+          'lbl-diag-auto', 'desc-diag-auto',
+          'lbl-diag-shots', 'desc-diag-shots',
+          'm-diag-review-title', 'lbl-diag-review-note', 'lbl-diag-review-data',
+          'lbl-diag-consent', 'btn-diag-review-cancel', 'btn-diag-review-send',
+          'm-diag-notice-title', 'lbl-diag-auto-n', 'btn-diag-notice-keep', 'btn-diag-notice-off',
+          'm-privacy-title', 'btn-privacy-close'
+        ];
+        for (var i = 0; i < ids.length; i++) {
+          var el = document.getElementById(ids[i]);
+          if (el) {
+            var span = el.querySelector('.sr-btn-text');
+            if (span) span.innerText = diagTxt(ids[i]);
+            else el.innerText = diagTxt(ids[i]);
+          }
+        }
+        var noteEl = document.getElementById('diag-note');
+        if (noteEl) noteEl.placeholder = diagTxt('notePlaceholder');
+        var privacyEl = document.getElementById('privacy-content');
+        if (privacyEl) privacyEl.innerHTML = diagTxt('privacyHtml');
+        var noticeEl = document.getElementById('diag-notice-text');
+        if (noticeEl) noticeEl.innerText = diagTxt('noticeText');
+      } catch (e) {}
+      if (typeof updateDiagnosticsStatusText === 'function') updateDiagnosticsStatusText();
+      if (typeof window.refreshShineWaveLanguage === 'function') window.refreshShineWaveLanguage();
+    }
+    window.refreshDiagnosticsLanguage = refreshDiagnosticsLanguage;
+
+    function diagSetToggles(info) {
+      var autoVal = (info && info.autoReports !== undefined) ? !!info.autoReports : true;
+      var shotsVal = (info && info.autoScreenshots !== undefined) ? !!info.autoScreenshots : true;
+      var autoEl = document.getElementById('chk-diag-auto');
+      var shotsEl = document.getElementById('chk-diag-shots');
+      var autoN = document.getElementById('chk-diag-auto-n');
+      if (autoEl) autoEl.checked = autoVal;
+      if (autoN) autoN.checked = autoVal;
+      if (shotsEl) shotsEl.checked = shotsVal;
+      diagInfo = info || diagInfo;
+    }
+
+    function initDiagnosticsUi() {
+      refreshDiagnosticsLanguage();
+      if (!(window.AndroidBridge && typeof window.AndroidBridge.getDiagnosticsInfo === 'function')) return;
+      try { diagLoadInfo(); } catch (e) {}
+      diagSetToggles(diagInfo);
+      updateDiagnosticsStatusText();
+      setTimeout(function () { maybeShowDiagnosticsNotice(); }, 2500);
+    }
+
+    function maybeShowDiagnosticsNotice() {
+      if (!window.AndroidBridge || typeof window.AndroidBridge.getDiagnosticsInfo !== 'function') return;
+      var info = diagLoadInfo();
+      if (!info || info.noticeSeen) return;
+      diagSetToggles(info);
+      refreshDiagnosticsLanguage();
+      var modal = document.getElementById('diag-notice-modal');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeDiagnosticsNotice(keepChoice, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var modal = document.getElementById('diag-notice-modal');
+      if (modal) modal.style.display = 'none';
+      var chkN = document.getElementById('chk-diag-auto-n');
+      var keep;
+      if (keepChoice === true) keep = true;
+      else if (keepChoice === false) keep = false;
+      else keep = chkN ? !!chkN.checked : true;
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.setDiagnosticsAutoReports === 'function') {
+        window.AndroidBridge.setDiagnosticsAutoReports(keep);
+      }
+      if (window.AndroidBridge && typeof window.AndroidBridge.markDiagnosticsNoticeSeen === 'function') {
+        window.AndroidBridge.markDiagnosticsNoticeSeen();
+      }
+      var chk = document.getElementById('chk-diag-auto');
+      if (chk) chk.checked = keep;
+      if (chkN) chkN.checked = keep;
+      showLauncherToast(keep ? diagTxt('auto_on_toast') : diagTxt('auto_off_toast'), 2800);
+    }
+
+    function renderDiagnosticsPreview(preview) {
+      diagPreviewLoading = false;
+      var btn = document.getElementById('btn-diag-review-send');
+      var statusEl = document.getElementById('diag-review-status');
+      var shot = document.getElementById('diag-review-shot');
+      var wrap = document.getElementById('diag-review-shot-wrap');
+      var consentRow = document.getElementById('diag-consent-row');
+      var dataEl = document.getElementById('diag-review-data');
+
+      if (!preview || preview.ok === false) {
+        diagHasShot = false;
+        if (wrap) wrap.style.display = 'none';
+        if (consentRow) consentRow.style.display = 'none';
+        if (statusEl) statusEl.innerText = diagTxt('status_error');
+        if (btn) btn.disabled = false;
+        return;
+      }
+
+      diagHasShot = !!(preview.shotPresent && preview.screenshot);
+      if (shot) {
+        if (diagHasShot) {
+          shot.src = preview.screenshot;
+          if (wrap) wrap.style.display = 'block';
+          if (consentRow) consentRow.style.display = 'flex';
+        } else {
+          shot.src = '';
+          if (wrap) wrap.style.display = 'none';
+          if (consentRow) consentRow.style.display = 'none';
+        }
+      }
+
+      var info = diagInfo || diagLoadInfo() || {};
+      var lines = [];
+      lines.push(diagTxt('descSummary') + ':');
+      lines.push('v' + (info.versionName || '2.1.8') + ' (' + (info.versionCode !== undefined ? info.versionCode : 12) + ')');
+      if (info.deviceModel) lines.push(info.deviceModel);
+      if (preview.state) lines.push(preview.state);
+      lines.push(diagTxt('eventsCount') + ': ' + (preview.events || 0));
+      var totalBytes = (preview.sizeBytes || 0) + (diagHasShot ? (preview.shotBytes || 0) : 0);
+      if (totalBytes > 0) {
+        lines.push(diagTxt('reportSize') + ': ~' + Math.max(1, Math.round(totalBytes / 1024)) + ' KB');
+      }
+      if (dataEl) dataEl.innerText = lines.join('\n');
+      if (statusEl) statusEl.innerText = '';
+      if (btn) btn.disabled = false;
+      updateDiagnosticsSendState();
+    }
+
+    window.onDiagnosticsPreview = function (previewObj) {
+      var preview = previewObj;
+      try {
+        if (typeof previewObj === 'string') preview = JSON.parse(previewObj);
+      } catch (e) { preview = null; }
+      renderDiagnosticsPreview(preview);
+    };
+
+    function openDiagnosticsReview(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      var modal = document.getElementById('diag-review-modal');
+      var noteEl = document.getElementById('diag-note');
+      var note = noteEl ? (noteEl.value || '').trim() : '';
+      diagPreviewNote = note;
+
+      var noteTextEl = document.getElementById('diag-review-note-text');
+      if (noteTextEl) noteTextEl.innerText = note || diagTxt('no_note');
+
+      var chk = document.getElementById('chk-diag-consent');
+      if (chk) chk.checked = false;
+      window.__diagConsentOk = false;
+      diagHasShot = false;
+
+      var wrap = document.getElementById('diag-review-shot-wrap');
+      if (wrap) wrap.style.display = 'none';
+      var consentRow = document.getElementById('diag-consent-row');
+      if (consentRow) consentRow.style.display = 'none';
+      var dataEl = document.getElementById('diag-review-data');
+      if (dataEl) dataEl.innerText = '';
+      var statusEl = document.getElementById('diag-review-status');
+      if (statusEl) statusEl.innerText = diagTxt('status_preparing');
+      var btn = document.getElementById('btn-diag-review-send');
+      if (btn) btn.disabled = true;
+
+      if (modal) modal.style.display = 'flex';
+      diagPreviewLoading = true;
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.requestDiagnosticsPreview === 'function') {
+        window.AndroidBridge.requestDiagnosticsPreview(note);
+      } else if (window.AndroidBridge && typeof window.AndroidBridge.previewDiagnosticsReport === 'function') {
+        setTimeout(function () {
+          var preview = null;
+          try { preview = JSON.parse(window.AndroidBridge.previewDiagnosticsReport(note)); } catch (e2) { preview = null; }
+          renderDiagnosticsPreview(preview);
+        }, 30);
+      } else {
+        diagPreviewLoading = false;
+        if (statusEl) statusEl.innerText = diagTxt('status_error');
+        if (btn) btn.disabled = true;
+      }
+    }
+
+    function updateDiagnosticsSendState() {
+      var chk = document.getElementById('chk-diag-consent');
+      var ok = !!(chk && chk.checked);
+      var lbl = document.getElementById('lbl-diag-consent');
+      if (lbl) lbl.innerText = ok ? diagTxt('consentOk') : diagTxt('lbl-diag-consent');
+      window.__diagConsentOk = ok;
+    }
+
+    function closeDiagnosticsReview(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      diagPreviewLoading = false;
+      var modal = document.getElementById('diag-review-modal');
+      if (modal) modal.style.display = 'none';
+      var chk = document.getElementById('chk-diag-consent');
+      if (chk) chk.checked = false;
+      var btn = document.getElementById('btn-diag-review-send');
+      if (btn) btn.disabled = false;
+      var st = document.getElementById('diag-review-status');
+      if (st) st.innerText = '';
+      window.__diagConsentOk = false;
+      diagHasShot = false;
+    }
+
+    function confirmSendDiagnosticsReport() {
+      if (diagPreviewLoading) return;
+      var include = !!(diagHasShot && window.__diagConsentOk);
+      var noteEl = document.getElementById('diag-note');
+      var note = noteEl ? (noteEl.value || '') : '';
+      closeDiagnosticsReview();
+      diagLastSentToastAt = Date.now();
+      showLauncherToast(diagTxt('send_toast'), 2200);
+      if (window.AndroidBridge && typeof window.AndroidBridge.sendDiagnosticsReport === 'function') {
+        window.AndroidBridge.sendDiagnosticsReport(note, include);
+      }
+    }
+
+    function onDiagnosticsAutoChanged(v) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.setDiagnosticsAutoReports === 'function') {
+        window.AndroidBridge.setDiagnosticsAutoReports(v);
+      }
+      var chk = document.getElementById('chk-diag-auto');
+      if (chk) chk.checked = v;
+      var chkN = document.getElementById('chk-diag-auto-n');
+      if (chkN) chkN.checked = v;
+      if (typeof updateDiagnosticsStatusText === 'function') updateDiagnosticsStatusText();
+      showLauncherToast(v ? diagTxt('auto_on_toast') : diagTxt('auto_off_toast'), 2800);
+    }
+
+    function onDiagnosticsShotsChanged(v) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.setDiagnosticsAutoScreenshots === 'function') {
+        window.AndroidBridge.setDiagnosticsAutoScreenshots(v);
+      }
+      showLauncherToast(v ? diagTxt('shots_on_toast') : diagTxt('shots_off_toast'), 2800);
+    }
+
+    function openPrivacyPolicy(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      refreshDiagnosticsLanguage();
+      var m = document.getElementById('privacy-modal');
+      if (m) m.style.display = 'flex';
+    }
+
+    function closePrivacyPolicy(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      var m = document.getElementById('privacy-modal');
+      if (m) m.style.display = 'none';
+    }
+
+    window.onDiagnosticsStatus = function (jsonStr) {
+      var status = 'idle';
+      try {
+        if (jsonStr) {
+          var o = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+          status = o.state || 'idle';
+          diagStatusMap[status] = o.message || '';
+        }
+      } catch (e) {}
+      diagInfo = diagInfo || {};
+      diagInfo.state = status;
+      updateDiagnosticsStatusText();
+      if (status === 'sent') { showLauncherToast(diagTxt('sent_toast'), 2600); }
+      else if (status === 'error') { showLauncherToast(diagTxt('error_toast'), 4200); }
+      else if (status === 'queued') { showLauncherToast(diagTxt('queued_toast'), 3600); }
+      else if (status === 'not_configured') { showLauncherToast(diagTxt('not_configured_toast'), 3600); }
+      else if (status === 'sending' && (Date.now() - diagLastSentToastAt > 1500)) {
+        showLauncherToast(diagTxt('send_toast'), 2200);
+      }
+    };
+
+    window.addEventListener('hashchange', function () {
+      var hash = window.location.hash || '';
+      if (hash === '#settings') { setTimeout(function () { if (typeof openSettings === 'function') openSettings(); }, 200); }
+      if (hash === '#privacy') { setTimeout(function () { if (typeof openPrivacyPolicy === 'function') openPrivacyPolicy(); }, 200); }
+    });
+
+    /* ==========================================================================
+       PHASE 1 INSTANT BOOT (HUD, Clock, Telemetry, Controls & Quick Apps)
+       ============================================================================ */
+
 /* ============================================================================
    PHASE 1 INSTANT BOOT (HUD, Clock, Telemetry, Controls & Quick Apps)
    ============================================================================ */
@@ -2880,6 +3348,7 @@
   startDigitalClock();
   setupInstantButtons();
   loadSavedSettings();
+  initDiagnosticsUi();
   updateFuelDisplays();
   updateTpmsOverallBadge();
   renderQuickAppsDeck();

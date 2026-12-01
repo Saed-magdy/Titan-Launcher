@@ -418,6 +418,8 @@ public final class ShineWaveEngine {
     public void selectSource(AudioSourceType target, boolean autoResumeIfApplicable) {
         if (target == null) return;
         AudioSourceType prev = stateModel.getSource();
+        com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log(
+                "source", "select source=" + target.getKey() + " prev=" + (prev == null ? "null" : prev.getKey()));
         if (prev != target) {
             deactivateSource(prev);
         }
