@@ -56,6 +56,7 @@
         { name: 'راديو 9090', freq: 90900, favorite: true },
         { name: 'راديو هيتس', freq: 88200, favorite: true },
         { name: 'ميجا FM', freq: 92700, favorite: false },
+        { name: '', freq: 98200, favorite: false },
         { name: 'نغم FM', freq: 105300, favorite: false }
       ],
       amStations: [
@@ -68,6 +69,7 @@
         { name: 'راديو 9090', freq: 90900, favorite: true },
         { name: 'راديو هيتس', freq: 88200, favorite: true },
         { name: 'ميجا FM', freq: 92700, favorite: false },
+        { name: '', freq: 98200, favorite: false },
         { name: 'نغم FM', freq: 105300, favorite: false }
       ],
       dabItems: [
@@ -108,8 +110,12 @@
     } else if (key === 'BLUETOOTH') {
       m.title = 'Starboy - The Weeknd'; m.artist = 'Bluetooth Audio'; m.dur = 230; m.pos = 48; m.playing = true;
     } else if (key === 'CAR_RADIO') {
-      var fStr = simDb.radio.band === 'AM' ? ('AM ' + simDb.radio.freqKhz + ' kHz') : ('FM ' + (simDb.radio.freqKhz / 1000).toFixed(1) + ' MHz');
-      m.title = fStr; m.artist = 'راديو السيارة'; m.dur = 0; m.pos = 0; m.playing = true;
+      var isAm = simDb.radio.band === 'AM';
+      var stMatch = (simDb.radio.stations || []).filter(function (s) { return s.freq === simDb.radio.freqKhz; })[0];
+      var fStr = isAm ? ('AM ' + simDb.radio.freqKhz + ' kHz') : ('FM ' + (simDb.radio.freqKhz / 1000).toFixed(1) + ' MHz');
+      m.title = (stMatch && stMatch.name) ? (stMatch.name + ' · ' + fStr) : fStr;
+      m.artist = 'راديو السيارة'; m.dur = 0; m.pos = 0;
+      if (m.playing === undefined) m.playing = true;
     } else if (key === 'INTERNET_RADIO') {
       m.title = simDb.internet[0].name; m.artist = 'Internet Radio'; m.dur = 0; m.pos = 0; m.playing = true;
     } else if (key === 'EXTERNAL_APP') {
@@ -128,12 +134,36 @@
       window.simSwitchShineWaveSource('LOCAL_MUSIC');
     } else if (m.source === 'CAR_RADIO') {
       var isAm = simDb.radio.band === 'AM';
-      var step = isAm ? 9 : 100;
-      var minF = isAm ? 531 : 87500;
-      var maxF = isAm ? 1629 : 108000;
-      simDb.radio.freqKhz = Math.max(minF, Math.min(maxF, simDb.radio.freqKhz + (delta * step)));
+      var favPool = (simDb.radio.stations || []).filter(function (s) { return !!s.favorite; });
+      var pool = (favPool.length ? favPool : (simDb.radio.stations || [])).slice().sort(function (a, b) {
+        return a.freq - b.freq;
+      });
+      if (pool.length) {
+        var curF = simDb.radio.freqKhz;
+        var nextFreq = pool[0].freq;
+        if (delta > 0) {
+          var foundNext = false;
+          for (var i = 0; i < pool.length; i++) {
+            if (pool[i].freq > curF) { nextFreq = pool[i].freq; foundNext = true; break; }
+          }
+          if (!foundNext) nextFreq = pool[0].freq;
+        } else {
+          var foundPrev = false;
+          for (var j = pool.length - 1; j >= 0; j--) {
+            if (pool[j].freq < curF) { nextFreq = pool[j].freq; foundPrev = true; break; }
+          }
+          if (!foundPrev) nextFreq = pool[pool.length - 1].freq;
+        }
+        simDb.radio.freqKhz = nextFreq;
+      } else {
+        var step = isAm ? 9 : 100;
+        var minF = isAm ? 531 : 87500;
+        var maxF = isAm ? 1629 : 108000;
+        simDb.radio.freqKhz = Math.max(minF, Math.min(maxF, simDb.radio.freqKhz + (delta * step)));
+      }
       if (isAm) simDb.radio.lastAmFreq = simDb.radio.freqKhz;
       else simDb.radio.lastFmFreq = simDb.radio.freqKhz;
+      m.playing = true;
       window.simSwitchShineWaveSource('CAR_RADIO');
       if (activeTab === 'CAR_RADIO') renderBody();
     }
@@ -182,7 +212,7 @@
         '<div class="swst-header">' +
           '<div class="swst-tabs" id="swst-tabs"></div>' +
         '</div>' +
-        '<div class="swst-player-card">' +
+        '<div class="swst-player-card" id="swst-player-card">' +
           '<div class="swst-player-top">' +
             '<div class="swst-cover-wrap" id="swst-cover-wrap">' +
               '<svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>' +
@@ -1357,8 +1387,17 @@
         var isAm = data && data.band === 'AM' && !isDab;
         var numEl = document.querySelector('.swst-freq-num');
         var slEl = document.getElementById('swst-radio-slider');
+        var subEl = document.querySelector('.swst-freq-subname');
         if (numEl && data) numEl.textContent = isDab ? 'DAB+' : (isAm ? String(data.freqKhz) : (data.freqKhz / 1000).toFixed(1));
         if (slEl && data) slEl.value = data.freqKhz;
+        if (subEl && data && !isDab) {
+          var matchSt = (data.stations || []).filter(function (s) { return s.freq === data.freqKhz; })[0];
+          var dispName = (matchSt && matchSt.name) ? matchSt.name : (isAr() ? 'قناة بدون اسم' : 'Unnamed Channel');
+          subEl.textContent = (matchSt && matchSt.favorite ? '★ ' : '') + dispName;
+        }
+        if (!isDab && data && data.freqKhz) {
+          requestRadioSuggestion(data.band || 'FM', data.freqKhz, false);
+        }
       } else {
         renderBody();
       }
@@ -1445,6 +1484,20 @@
     var adv = supportsSeekAndModes(curSrc);
     var showProg = showsPlaybackProgress(curSrc);
     if (!adv && queueViewOpen) queueViewOpen = false;
+
+    var playerCard = document.getElementById('swst-player-card');
+    if (playerCard) {
+      playerCard.style.display = (activeTab === 'CAR_RADIO') ? 'none' : '';
+    }
+    if (activeTab === 'CAR_RADIO') {
+      var rPlayBtn = document.getElementById('swst-r-ctrl-play');
+      if (rPlayBtn) {
+        rPlayBtn.classList.toggle('playing', !!card.playing);
+        rPlayBtn.innerHTML = card.playing
+          ? ('<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg><span>' + (ar ? 'إيقاف' : 'Pause') + '</span>')
+          : ('<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>' + (ar ? 'تشغيل' : 'Play') + '</span>');
+      }
+    }
 
     var titleEl = document.getElementById('swst-title');
     var artistEl = document.getElementById('swst-artist');
@@ -1666,73 +1719,283 @@
     });
   }
 
+  var SIM_STATION_DIR = {
+    'FM:87800':  { ar: 'ميكس FM', en: 'Mix FM' },
+    'FM:88200':  { ar: 'راديو هيتس', en: 'Radio Hits' },
+    'FM:88700':  { ar: 'راديو مصر', en: 'Radio Masr' },
+    'FM:89500':  { ar: 'إذاعة الشرق الأوسط', en: 'Middle East Radio' },
+    'FM:90100':  { ar: 'إذاعة القرآن الكريم', en: 'Holy Quran Radio' },
+    'FM:90900':  { ar: 'الراديو 9090', en: 'Radio 9090' },
+    'FM:91500':  { ar: 'إذاعة البرنامج الثقافي', en: 'Cultural Program' },
+    'FM:92700':  { ar: 'ميجا FM', en: 'Mega FM' },
+    'FM:93700':  { ar: 'أون سبورت FM', en: 'On Sport FM' },
+    'FM:95000':  { ar: 'شعبي FM', en: 'Sha3by FM' },
+    'FM:95400':  { ar: 'البرنامج الأوروبي', en: 'European Program' },
+    'FM:98200':  { ar: 'إذاعة القرآن الكريم', en: 'Holy Quran Radio' },
+    'FM:98800':  { ar: 'إذاعة البرنامج الموسيقي', en: 'Music Program' },
+    'FM:100600': { ar: 'نجوم FM', en: 'Nogoum FM' },
+    'FM:102200': { ar: 'إذاعة القاهرة الكبرى', en: 'Greater Cairo Radio' },
+    'FM:104200': { ar: 'نايل FM', en: 'Nile FM' },
+    'FM:105300': { ar: 'نغم FM', en: 'Nagham FM' },
+    'FM:105800': { ar: 'إذاعة الأغاني', en: 'Al-Aghani Radio' },
+    'FM:106300': { ar: 'إذاعة صوت العرب', en: 'Voice of the Arabs' },
+    'FM:107400': { ar: 'إذاعة البرنامج العام', en: 'General Program' },
+    'FM:108000': { ar: 'إذاعة الشباب والرياضة', en: 'Youth & Sports Radio' },
+    'AM:621':    { ar: 'إذاعة صوت العرب', en: 'Voice of the Arabs' },
+    'AM:819':    { ar: 'إذاعة البرنامج العام', en: 'General Program' },
+    'AM:864':    { ar: 'إذاعة القرآن الكريم', en: 'Holy Quran Radio' },
+    'AM:999':    { ar: 'إذاعة القرآن الكريم', en: 'Holy Quran Radio' },
+    'AM:1071':   { ar: 'إذاعة القاهرة الكبرى', en: 'Greater Cairo Radio' }
+  };
+  var radioSuggestion = { key: '', band: '', freqKhz: 0, online: true, loading: false, name: '' };
+  var radioSugTimer = null;
+
+  function renderRadioSuggestionSlot() {
+    var slot = document.getElementById('swst-r-suggestion-slot');
+    if (!slot) return;
+    var r = radioData || simDb.radio;
+    if (!r || r.radioType === 'DAB') { slot.innerHTML = ''; return; }
+    var ar = isAr();
+    var band = r.band || 'FM';
+    var curKey = band + ':' + r.freqKhz;
+    if (radioSuggestion.key !== curKey) {
+      slot.innerHTML = '';
+      return;
+    }
+    if (radioSuggestion.loading) {
+      slot.innerHTML = '<div class="swst-suggest-chip loading">🌐 ' + (ar ? 'جاري التعرف على اسم القناة عبر الإنترنت...' : 'Identifying station online...') + '</div>';
+      return;
+    }
+    if (!radioSuggestion.online) {
+      slot.innerHTML = '<div class="swst-suggest-chip muted">🌐 ' + (ar ? 'الإنترنت غير متصل — التعرف التلقائي يعمل عند توفر الإنترنت' : 'Offline — online station recognition activates when connected') + '</div>';
+      return;
+    }
+    if (!radioSuggestion.name) {
+      slot.innerHTML = '';
+      return;
+    }
+    var curStation = (r.stations || []).filter(function (s) { return s.freq === r.freqKhz; })[0];
+    var alreadySavedSame = curStation && curStation.name && curStation.name.trim() === radioSuggestion.name.trim() && curStation.favorite;
+    if (alreadySavedSame) {
+      slot.innerHTML = '';
+      return;
+    }
+    slot.innerHTML =
+      '<div class="swst-suggest-chip ready">' +
+        '<span class="swst-suggest-label">🌐 ' + (ar ? 'ترشيح عبر الإنترنت:' : 'Online Suggestion:') + ' <strong>' + escHtml(radioSuggestion.name) + '</strong></span>' +
+        '<button type="button" class="swst-suggest-apply" id="swst-r-apply-sug">★ ' + (ar ? 'اعتماد وحفظ في المفضلة' : 'Use & Save ★') + '</button>' +
+      '</div>';
+    var applyBtn = document.getElementById('swst-r-apply-sug');
+    if (applyBtn) {
+      applyBtn.addEventListener('click', function () {
+        saveRadioStationAsFavorite(r.freqKhz, radioSuggestion.name);
+      });
+    }
+  }
+
+  function requestRadioSuggestion(band, freqKhz, forceToastIfOffline) {
+    if (!band || band === 'DAB' || !freqKhz) return;
+    var key = band + ':' + freqKhz;
+    if (!forceToastIfOffline && radioSuggestion.key === key && (radioSuggestion.loading || radioSuggestion.name)) {
+      renderRadioSuggestionSlot();
+      return;
+    }
+    radioSuggestion = { key: key, band: band, freqKhz: freqKhz, online: true, loading: true, name: '' };
+    renderRadioSuggestionSlot();
+
+    var cityHint = '';
+    try { cityHint = localStorage.getItem('shine_weather') || ''; } catch (e) {}
+    var b = bridge();
+    if (b && typeof b.suggestShineWaveRadioName === 'function') {
+      b.suggestShineWaveRadioName(freqKhz, isAr() ? 'ar' : (isRu() ? 'ru' : 'en'), cityHint);
+      return;
+    }
+    setTimeout(function () {
+      var online = (typeof navigator === 'undefined' || navigator.onLine !== false);
+      var entry = online ? SIM_STATION_DIR[key] : null;
+      var sugName = entry ? (isAr() ? entry.ar : entry.en) : '';
+      window.onShineWaveRadioSuggestion({ band: band, freqKhz: freqKhz, online: online, suggestedName: sugName });
+      if (forceToastIfOffline && !online && window.showShineWaveStudioToast) {
+        window.showShineWaveStudioToast(isAr() ? 'يتطلب اتصالاً بالإنترنت' : 'Internet required');
+      }
+    }, 120);
+  }
+
+  window.onShineWaveRadioSuggestion = function (data) {
+    if (!data) return;
+    var key = (data.band || 'FM') + ':' + (data.freqKhz || 0);
+    if (radioSuggestion.key && radioSuggestion.key !== key) return;
+    radioSuggestion = {
+      key: key,
+      band: data.band || 'FM',
+      freqKhz: data.freqKhz || 0,
+      online: !!data.online,
+      loading: false,
+      name: data.suggestedName || ''
+    };
+    renderRadioSuggestionSlot();
+  };
+
+  function saveRadioStationAsFavorite(freqKhz, customName) {
+    var cleanName = String(customName || '').trim();
+    if (!cleanName) return;
+    editingRadioName = '';
+    var b = bridge();
+    if (b && b.saveShineWaveRadioFavorite) {
+      b.saveShineWaveRadioFavorite(freqKhz, cleanName);
+    } else {
+      var found = false;
+      for (var i = 0; i < simDb.radio.stations.length; i++) {
+        if (simDb.radio.stations[i].freq === freqKhz) {
+          simDb.radio.stations[i].name = cleanName;
+          simDb.radio.stations[i].favorite = true;
+          found = true;
+          break;
+        }
+      }
+      if (!found) simDb.radio.stations.push({ name: cleanName, freq: freqKhz, favorite: true });
+      window.simSwitchShineWaveSource('CAR_RADIO');
+      renderBody();
+    }
+    if (window.showShineWaveStudioToast) {
+      window.showShineWaveStudioToast((isAr() ? 'تم الحفظ: ' : 'Saved: ') + cleanName);
+    }
+  }
+
   function renderRadioBody(body) {
     var ar = isAr();
     var r = radioData || simDb.radio;
+    var card = window.ShineWaveCardState || {};
+    var isPlaying = (card.playing !== undefined) ? !!card.playing : true;
     var isDab = r.radioType === 'DAB';
     var isAm = r.band === 'AM' && !isDab;
     var isScanning = !!r.scanning;
     var freqDisplay = isDab ? 'DAB+' : (isAm ? String(r.freqKhz) : (r.freqKhz / 1000).toFixed(1));
     var freqUnit = isDab ? 'Digital' : (isAm ? 'kHz' : 'MHz');
-    var favs = (r.stations || []).filter(function (s) { return s.favorite; });
+    var allStations = (r.stations || []).slice().sort(function (a, b) { return a.freq - b.freq; });
+    var favs = allStations.filter(function (s) { return !!s.favorite; });
+    var activeStation = allStations.filter(function (s) { return s.freq === r.freqKhz; })[0] || null;
+    var activeName = (activeStation && activeStation.name) ? activeStation.name : (isDab ? 'DAB+ Digital Radio' : (ar ? 'قناة بدون اسم' : 'Unnamed Channel'));
+    var isCurrentFav = !!(activeStation && activeStation.favorite);
 
-    var html = '';
-    if (!isDab && favs.length) {
-      html += '<div class="swst-presets-strip">' + favs.map(function (st) {
-        var fShort = isAm ? st.freq : (st.freq / 1000).toFixed(1);
-        return '<button type="button" class="swst-preset-pill' + (st.freq === r.freqKhz ? ' active' : '') + '" data-rfreq="' + st.freq + '">' +
-          '★ ' + escHtml(st.name || fShort) + '</button>';
-      }).join('') + '</div>';
-    }
-
-    html +=
+    /* ---- SECTION 1: تردد القناة (Station Frequency + Band + Live Status) ---- */
+    var html =
       '<div class="swst-tuner-hero">' +
-        '<div class="swst-band-pills" dir="ltr">' +
-          '<button type="button" class="swst-subpill' + (!isDab && !isAm ? ' active' : '') + '" data-rband="FM">FM</button>' +
-          '<button type="button" class="swst-subpill' + (!isDab && isAm ? ' active' : '') + '" data-rband="AM">AM</button>' +
-          '<button type="button" class="swst-subpill' + (isDab ? ' active' : '') + '" data-rband="DAB" dir="ltr">DAB+</button>' +
+        '<div class="swst-radio-top-meta">' +
+          '<div class="swst-band-pills" dir="ltr">' +
+            '<button type="button" class="swst-subpill' + (!isDab && !isAm ? ' active' : '') + '" data-rband="FM">FM</button>' +
+            '<button type="button" class="swst-subpill' + (!isDab && isAm ? ' active' : '') + '" data-rband="AM">AM</button>' +
+            '<button type="button" class="swst-subpill' + (isDab ? ' active' : '') + '" data-rband="DAB" dir="ltr">DAB+</button>' +
+          '</div>' +
+          '<div class="swst-signal-badge">' + escHtml(r.status || (ar ? 'راديو السيارة' : 'Car Radio')) + '</div>' +
         '</div>' +
         '<div class="swst-freq-readout"><span class="swst-freq-num">' + freqDisplay + '</span><span class="swst-freq-unit">' + freqUnit + '</span></div>' +
-        (r.status ? '<div style="font-size:14px;font-weight:700;color:#cbd5e1;">' + escHtml(r.status) + '</div>' : '');
+        '<div class="swst-freq-subname" dir="auto">' + (isCurrentFav ? '★ ' : '') + escHtml(activeName) + '</div>' +
+      '</div>';
+
+    /* ---- SECTION 2: أزرار التحكم (تشغيل / إيقاف + يمين للقناة التالية + يسار للقناة السابقة) ---- */
+    html +=
+      '<div class="swst-radio-transport-card" dir="ltr">' +
+        '<button type="button" class="swst-r-nav-btn" id="swst-r-ctrl-prev" title="' + (ar ? 'القناة السابقة في المفضلة' : 'Previous Favorite') + '">' +
+          '<svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>' +
+          '<span>' + (ar ? 'القناة السابقة' : 'Prev Fav') + '</span>' +
+        '</button>' +
+        '<button type="button" class="swst-r-play-btn' + (isPlaying ? ' playing' : '') + '" id="swst-r-ctrl-play">' +
+          (isPlaying
+            ? ('<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg><span>' + (ar ? 'إيقاف' : 'Pause') + '</span>')
+            : ('<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>' + (ar ? 'تشغيل' : 'Play') + '</span>')) +
+        '</button>' +
+        '<button type="button" class="swst-r-nav-btn" id="swst-r-ctrl-next" title="' + (ar ? 'القناة التالية في المفضلة' : 'Next Favorite') + '">' +
+          '<span>' + (ar ? 'القناة التالية' : 'Next Fav') + '</span>' +
+          '<svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>' +
+        '</button>' +
+      '</div>';
 
     if (!isDab) {
       var min = isAm ? 531 : 87500, max = isAm ? 1629 : 108000, step = isAm ? 9 : 100;
+      /* ---- SECTION 3: فحص تلقائي وتحسين القنوات مع يمين ويسار لتعديل التردد ---- */
       html +=
-        '<input type="range" class="swst-slider" dir="ltr" id="swst-radio-slider" min="' + min + '" max="' + max + '" step="' + step + '" value="' + r.freqKhz + '">' +
-        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;direction:ltr;">' +
-          '<button type="button" class="swst-pill-action lavender" id="swst-r-seek-dn">◀ ' + (ar ? 'بحث' : 'Seek -') + '</button>' +
-          '<button type="button" class="swst-pill-action" id="swst-r-step-dn" dir="ltr">' + (isAm ? '-9' : '-0.1') + '</button>' +
-          '<button type="button" class="swst-pill-action ' + (isScanning ? 'rose' : 'mint') + '" id="swst-r-autoscan">' + (isScanning ? ('⏹ ' + (ar ? 'إيقاف المسح' : 'Stop Scan')) : ('⚡ ' + (ar ? 'مسح وحفظ تلقائي' : 'Auto Scan & Save'))) + '</button>' +
-          '<button type="button" class="swst-pill-action" id="swst-r-step-up" dir="ltr">' + (isAm ? '+9' : '+0.1') + '</button>' +
-          '<button type="button" class="swst-pill-action lavender" id="swst-r-seek-up">' + (ar ? 'بحث' : 'Seek +') + ' ▶</button>' +
-        '</div>' +
-        '<div class="swst-name-save-row">' +
-          '<input type="text" class="swst-search-input" id="swst-r-name-input" placeholder="' + (ar ? 'اكتب اسم المحطة لحفظها (مثلاً: نجوم FM)...' : 'Enter station name to save (e.g. Nile FM)...') + '" value="' + escHtml(editingRadioName) + '">' +
-          '<button type="button" class="swst-pill-action peach" id="swst-r-fav">★ ' + (ar ? 'حفظ باسم' : 'Save Name') + '</button>' +
+        '<div class="swst-radio-tune-card">' +
+          '<div class="swst-radio-tune-bar" dir="ltr">' +
+            '<div class="swst-tune-side">' +
+              '<button type="button" class="swst-tune-btn" id="swst-r-seek-dn" title="' + (ar ? 'بحث تردد أقل' : 'Seek Down') + '">◀◀</button>' +
+              '<button type="button" class="swst-tune-btn step" id="swst-r-step-dn">◀ ' + (isAm ? '-9' : '-0.1') + '</button>' +
+            '</div>' +
+            '<div class="swst-tune-center">' +
+              '<button type="button" class="swst-pill-action ' + (isScanning ? 'rose' : 'mint') + '" id="swst-r-autoscan">' +
+                (isScanning ? ('⏹ ' + (ar ? 'إيقاف الفحص' : 'Stop Scan')) : ('⚡ ' + (ar ? 'فحص تلقائي' : 'Auto Scan'))) +
+              '</button>' +
+              '<button type="button" class="swst-pill-action lavender" id="swst-r-enhance">✨ ' + (ar ? 'تحسين القنوات' : 'Enhance') + '</button>' +
+            '</div>' +
+            '<div class="swst-tune-side">' +
+              '<button type="button" class="swst-tune-btn step" id="swst-r-step-up">' + (isAm ? '+9' : '+0.1') + ' ▶</button>' +
+              '<button type="button" class="swst-tune-btn" id="swst-r-seek-up" title="' + (ar ? 'بحث تردد أعلى' : 'Seek Up') + '">▶▶</button>' +
+            '</div>' +
+          '</div>' +
+          '<input type="range" class="swst-slider" dir="ltr" id="swst-radio-slider" min="' + min + '" max="' + max + '" step="' + step + '" value="' + r.freqKhz + '">' +
         '</div>';
-    }
-    html += '</div>';
 
-    if (isDab) {
+      /* ---- SECTION 4: القنوات المفضلة + التسمية + ترشيح اسم أوتوماتيكياً عبر الإنترنت ---- */
+      html +=
+        '<div class="swst-radio-fav-card">' +
+          '<div class="swst-section-head">' +
+            '<div class="swst-section-label">★ ' + (ar ? 'القنوات المفضلة (' + favs.length + ')' : 'Favorite Channels (' + favs.length + ')') + '</div>' +
+            (!isCurrentFav
+              ? '<button type="button" class="swst-mini-pill" id="swst-r-add-cur-fav">+ ' + (ar ? 'إضافة التردد الحالي للمفضلة' : 'Add Current ★') + '</button>'
+              : '') +
+          '</div>' +
+          '<div class="swst-name-save-row">' +
+            '<input type="text" class="swst-search-input" id="swst-r-name-input" placeholder="' + (ar ? 'اكتب اسم القناة لتسميتها في المفضلة...' : 'Type channel name to save as favorite...') + '" value="' + escHtml(editingRadioName) + '">' +
+            '<button type="button" class="swst-pill-action" id="swst-r-detect-online" title="' + (ar ? 'التعرف التلقائي عبر الإنترنت' : 'Auto-detect online') + '">🌐 ' + (ar ? 'ترشيح اسم' : 'Auto Name') + '</button>' +
+            '<button type="button" class="swst-pill-action peach" id="swst-r-fav">★ ' + (ar ? 'حفظ' : 'Save') + '</button>' +
+          '</div>' +
+          '<div id="swst-r-suggestion-slot"></div>';
+
+      if (favs.length) {
+        html += '<div class="swst-stations-grid swst-favs-grid">';
+        favs.forEach(function (st) {
+          var fText = isAm ? (st.freq + ' kHz') : ((st.freq / 1000).toFixed(1) + ' MHz');
+          html += '<div class="swst-row fav-card' + (st.freq === r.freqKhz ? ' active' : '') + '" data-rfreq="' + st.freq + '">' +
+            '<div class="swst-row-info"><div class="swst-row-title">' + escHtml(st.name || fText) + '</div>' +
+            '<div class="swst-row-sub" dir="ltr">' + escHtml(fText) + '</div></div>' +
+            '<button type="button" class="swst-edit-btn" data-redit-freq="' + st.freq + '" data-redit-name="' + escHtml(st.name) + '" title="' + (ar ? 'تعديل الاسم' : 'Rename') + '">✎</button>' +
+            '<button type="button" class="swst-star-btn fav" data-rfav-freq="' + st.freq + '" data-rfav-name="' + escHtml(st.name || fText) + '" title="' + (ar ? 'إزالة من المفضلة' : 'Remove favorite') + '">★</button>' +
+          '</div>';
+        });
+        html += '</div>';
+      } else {
+        html += '<div class="swst-empty-compact">' + (ar ? 'لا توجد قنوات مفضلة بعد — اضغط ☆ أمام أي قناة بالأسفل أو احفظ التردد الحالي' : 'No favorite stations yet — tap ☆ on any scanned channel below') + '</div>';
+      }
+      html += '</div>';
+
+      /* ---- SECTION 5: جميع القنوات المتاحة بعد الفحص ---- */
+      html +=
+        '<div class="swst-radio-all-card">' +
+          '<div class="swst-section-label">📡 ' + (ar ? 'جميع القنوات المتاحة بعد الفحص (' + allStations.length + ')' : 'All Available Scanned Stations (' + allStations.length + ')') + '</div>';
+      if (allStations.length) {
+        html += '<div class="swst-stations-grid">';
+        allStations.forEach(function (st) {
+          var fText = isAm ? (st.freq + ' kHz') : ((st.freq / 1000).toFixed(1) + ' MHz');
+          html += '<div class="swst-row' + (st.freq === r.freqKhz ? ' active' : '') + '" data-rfreq="' + st.freq + '">' +
+            '<div class="swst-row-info"><div class="swst-row-title">' + escHtml(st.name || fText) + '</div>' +
+            '<div class="swst-row-sub" dir="ltr">' + escHtml(fText) + (st.favorite ? ' · ★' : '') + '</div></div>' +
+            '<button type="button" class="swst-edit-btn" data-redit-freq="' + st.freq + '" data-redit-name="' + escHtml(st.name) + '" title="' + (ar ? 'تسمية' : 'Rename') + '">✎</button>' +
+            '<button type="button" class="swst-star-btn' + (st.favorite ? ' fav' : '') + '" data-rfav-freq="' + st.freq + '" data-rfav-name="' + escHtml(st.name || fText) + '" title="' + (ar ? 'مفضلة' : 'Favorite') + '">' + (st.favorite ? '★' : '☆') + '</button>' +
+          '</div>';
+        });
+        html += '</div>';
+      } else {
+        html += '<div class="swst-empty-compact">' + (ar ? 'اضغط «⚡ فحص تلقائي» لاكتشاف القنوات المتاحة في منطقتك' : 'Tap "Auto Scan" to discover available channels') + '</div>';
+      }
+      html += '</div>';
+    } else {
       html += '<div class="swst-section-label">' + (ar ? 'محطات الراديو الرقمي DAB+' : 'DAB+ Digital Stations') + '</div><div class="swst-stations-grid">';
       (r.dabItems || []).forEach(function (it) {
         html += '<div class="swst-row" data-dab="' + escHtml(it.mediaId) + '"><div class="swst-row-info"><div class="swst-row-title">' + escHtml(it.title) + '</div></div></div>';
       });
       html += '</div>';
-    } else {
-      var sts = r.stations || [];
-      html += '<div class="swst-section-label">' + (ar ? 'المحطات المحفوظة (اضغط ✎ للتسمية أو ★ للمفضلة)' : 'Saved & OEM Stations (✎ Rename · ★ Favorite)') + '</div><div class="swst-stations-grid">';
-      sts.forEach(function (st) {
-        var fText = isAm ? (st.freq + ' kHz') : ((st.freq / 1000).toFixed(1) + ' MHz');
-        html += '<div class="swst-row' + (st.freq === r.freqKhz ? ' active' : '') + '" data-rfreq="' + st.freq + '">' +
-          '<div class="swst-row-info"><div class="swst-row-title">' + escHtml(st.name || fText) + '</div>' +
-          '<div class="swst-row-sub">' + escHtml(fText) + (st.favorite ? ' · ★' : '') + '</div></div>' +
-          '<button type="button" class="swst-star-btn' + (st.favorite ? ' fav' : '') + '" data-rfav-freq="' + st.freq + '" data-rfav-name="' + escHtml(st.name || fText) + '" title="Favorite">' + (st.favorite ? '★' : '☆') + '</button>' +
-          '<button type="button" class="swst-edit-btn" data-redit-freq="' + st.freq + '" data-redit-name="' + escHtml(st.name) + '" title="Rename">✎</button>' +
-        '</div>';
-      });
-      html += '</div>';
     }
+
     body.innerHTML = html;
 
     function simSwitchBand(bnd) {
@@ -1765,6 +2028,28 @@
       renderBody();
     }
 
+    // Section 2 Transport Controls (Prev Favorite | Play/Pause | Next Favorite)
+    var rPrev = document.getElementById('swst-r-ctrl-prev');
+    var rPlay = document.getElementById('swst-r-ctrl-play');
+    var rNext = document.getElementById('swst-r-ctrl-next');
+    if (rPrev) rPrev.addEventListener('click', function () {
+      if (bridge()) bridge().sendShineWaveCommand('previous');
+      else window.simStepShineWaveTrack(-1);
+    });
+    if (rNext) rNext.addEventListener('click', function () {
+      if (bridge()) bridge().sendShineWaveCommand('next');
+      else window.simStepShineWaveTrack(1);
+    });
+    if (rPlay) rPlay.addEventListener('click', function () {
+      var mc = window.ShineWaveCardState || {};
+      if (bridge()) bridge().sendShineWaveCommand('toggle');
+      else {
+        mc.playing = !mc.playing;
+        if (window.refreshShineWaveCardUI) window.refreshShineWaveCardUI();
+        renderPlayerHeader();
+      }
+    });
+
     body.querySelectorAll('[data-rband]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var bnd = btn.getAttribute('data-rband');
@@ -1777,6 +2062,7 @@
         }
       });
     });
+
     var sl = document.getElementById('swst-radio-slider');
     if (sl) {
       sl.addEventListener('input', function () {
@@ -1790,6 +2076,7 @@
         else simTune(r.band, f);
       });
     }
+
     var sDn = document.getElementById('swst-r-seek-dn');
     if (sDn) sDn.addEventListener('click', function () {
       if (bridge()) bridge().seekShineWaveRadio(false);
@@ -1819,29 +2106,35 @@
         renderBody();
       }
     });
+    var enhBtn = document.getElementById('swst-r-enhance');
+    if (enhBtn) enhBtn.addEventListener('click', function () {
+      if (bridge() && typeof bridge().enhanceShineWaveRadio === 'function') {
+        bridge().enhanceShineWaveRadio();
+      } else {
+        simDb.radio.status = ar ? 'تم تحسين الإشارة • ستيريو نقي' : 'Signal Enhanced • Clean Stereo';
+        if (window.showShineWaveStudioToast) window.showShineWaveStudioToast(simDb.radio.status);
+        renderBody();
+      }
+    });
+
+    var addCurFavBtn = document.getElementById('swst-r-add-cur-fav');
+    if (addCurFavBtn) addCurFavBtn.addEventListener('click', function () {
+      var preferred = (activeStation && activeStation.name) ? activeStation.name : (radioSuggestion.name || (freqDisplay + ' ' + freqUnit));
+      saveRadioStationAsFavorite(r.freqKhz, preferred);
+    });
 
     var nameInput = document.getElementById('swst-r-name-input');
     if (nameInput) nameInput.addEventListener('input', function () { editingRadioName = nameInput.value || ''; });
 
+    var detectBtn = document.getElementById('swst-r-detect-online');
+    if (detectBtn) detectBtn.addEventListener('click', function () {
+      requestRadioSuggestion(r.band || 'FM', r.freqKhz, true);
+    });
+
     var favBtn = document.getElementById('swst-r-fav');
     if (favBtn) favBtn.addEventListener('click', function () {
-      var customName = (nameInput && nameInput.value.trim()) ? nameInput.value.trim() : (freqDisplay + ' ' + freqUnit);
-      editingRadioName = '';
-      if (bridge() && bridge().saveShineWaveRadioFavorite) {
-        bridge().saveShineWaveRadioFavorite(r.freqKhz, customName);
-      } else {
-        var found = false;
-        for (var i = 0; i < simDb.radio.stations.length; i++) {
-          if (simDb.radio.stations[i].freq === r.freqKhz) {
-            simDb.radio.stations[i].name = customName;
-            simDb.radio.stations[i].favorite = true;
-            found = true;
-            break;
-          }
-        }
-        if (!found) simDb.radio.stations.unshift({ name: customName, freq: r.freqKhz, favorite: true });
-        renderBody();
-      }
+      var customName = (nameInput && nameInput.value.trim()) ? nameInput.value.trim() : (radioSuggestion.name || (freqDisplay + ' ' + freqUnit));
+      saveRadioStationAsFavorite(r.freqKhz, customName);
     });
 
     body.querySelectorAll('[data-rfreq]').forEach(function (cardEl) {
@@ -1892,6 +2185,13 @@
         else window.simSwitchShineWaveSource('CAR_RADIO');
       });
     });
+
+    if (!isDab) {
+      if (radioSugTimer) clearTimeout(radioSugTimer);
+      radioSugTimer = setTimeout(function () {
+        requestRadioSuggestion(r.band || 'FM', r.freqKhz, false);
+      }, 180);
+    }
   }
 
   function renderInternetBody(body) {

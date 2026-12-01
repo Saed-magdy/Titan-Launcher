@@ -17,6 +17,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -106,7 +109,7 @@ public class GitHubUpdateChecker {
                             public void run() {
                                 if (isNewerVersion(finalCurVer, latestTag)) {
                                     if (finalDownloadUrl != null) {
-                                        showUpdateDialog(context, latestTag, releaseNotes, finalDownloadUrl);
+                                        showUpdateDialog(context, finalCurVer, latestTag, releaseNotes, finalDownloadUrl);
                                     } else if (!silentIfUpToDate) {
                                         Toast.makeText(context, "يتوفر إصدار جديد (v" + latestTag + ") على GitHub ولكن ملف التثبيت غير مرفق بعد.", Toast.LENGTH_LONG).show();
                                     }
@@ -147,7 +150,8 @@ public class GitHubUpdateChecker {
         return false;
     }
 
-    private static void showUpdateDialog(final Context context, final String newVersion, final String notes, final String downloadUrl) {
+    private static void showUpdateDialog(final Context context, final String currentVersion,
+                                         final String newVersion, final String notes, final String downloadUrl) {
         if (context instanceof android.app.Activity) {
             android.app.Activity act = (android.app.Activity) context;
             if (act.isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && act.isDestroyed())) {
@@ -155,8 +159,9 @@ public class GitHubUpdateChecker {
             }
         }
         new AlertDialog.Builder(context)
-                .setTitle("🚀 تحديث جديد متاح (v" + newVersion + ")")
-                .setMessage("ملاحظات الإصدار الجديد:\n\n" + notes + "\n\nهل تريد تنزيل التحديث وتثبيته الآن؟")
+                .setTitle("🚀 تحديث جديد متاح (v" + currentVersion + " ← v" + newVersion + ")")
+                .setMessage("الإصدار الحالي: v" + currentVersion + "  •  الجديد: v" + newVersion
+                        + "\n\nملاحظات الإصدار:\n\n" + notes + "\n\nهل تريد تنزيل التحديث وتثبيته الآن؟")
                 .setPositiveButton("تحديث الآن", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -219,6 +224,85 @@ public class GitHubUpdateChecker {
 
             Toast.makeText(appContext, "بدأ تنزيل التحديث في الخلفية...", Toast.LENGTH_LONG).show();
             final long downloadId = manager.enqueue(request);
+            final Handler progressHandler = new Handler(Looper.getMainLooper());
+            AlertDialog progressDlg = null;
+            TextView tmpPctView = null;
+            ProgressBar tmpBar = null;
+
+            if (context instanceof android.app.Activity) {
+                android.app.Activity act = (android.app.Activity) context;
+                if (!act.isFinishing() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR1 || !act.isDestroyed())) {
+                    LinearLayout box = new LinearLayout(act);
+                    box.setOrientation(LinearLayout.VERTICAL);
+                    int pad = (int) (24 * act.getResources().getDisplayMetrics().density);
+                    box.setPadding(pad, pad / 2, pad, pad / 2);
+
+                    tmpPctView = new TextView(act);
+                    tmpPctView.setText("0%");
+                    tmpPctView.setTextSize(16f);
+                    tmpPctView.setPadding(0, 0, 0, pad / 3);
+                    box.addView(tmpPctView);
+
+                    tmpBar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+                    tmpBar.setMax(100);
+                    tmpBar.setProgress(0);
+                    box.addView(tmpBar);
+
+                    progressDlg = new AlertDialog.Builder(act)
+                            .setTitle("جاري تنزيل Titan Launcher v" + version)
+                            .setView(box)
+                            .setNegativeButton("إخفاء في الخلفية", null)
+                            .setCancelable(true)
+                            .create();
+                    try {
+                        progressDlg.show();
+                    } catch (Throwable ignored) {
+                        progressDlg = null;
+                    }
+                }
+            }
+
+            final AlertDialog finalProgressDlg = progressDlg;
+            final TextView pctView = tmpPctView;
+            final ProgressBar progressBar = tmpBar;
+            final boolean[] downloadEnded = { false };
+
+            if (finalProgressDlg != null && pctView != null && progressBar != null) {
+                final Runnable pollProgress = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (downloadEnded[0] || !finalProgressDlg.isShowing()) return;
+                        Cursor c = null;
+                        try {
+                            c = manager.query(new DownloadManager.Query().setFilterById(downloadId));
+                            if (c != null && c.moveToFirst()) {
+                                int status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                                long soFar = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                                long total = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                                if (total > 0) {
+                                    int pct = (int) Math.max(0, Math.min(100, (soFar * 100L) / total));
+                                    progressBar.setIndeterminate(false);
+                                    progressBar.setProgress(pct);
+                                    pctView.setText(pct + "%  (" + (soFar / 1024L) + " / " + (total / 1024L) + " KB)");
+                                } else {
+                                    progressBar.setIndeterminate(true);
+                                    pctView.setText((soFar / 1024L) + " KB");
+                                }
+                                if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
+                                    downloadEnded[0] = true;
+                                    try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
+                                    return;
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            if (c != null) c.close();
+                        }
+                        progressHandler.postDelayed(this, 450L);
+                    }
+                };
+                progressHandler.postDelayed(pollProgress, 300L);
+            }
 
             // Android tells every listening app when *any* download finishes.
             // We listen, and react only when it is our download (matching downloadId).
@@ -228,6 +312,10 @@ public class GitHubUpdateChecker {
                     long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
                     if (id != downloadId) {
                         return; // someone else's download, not ours
+                    }
+                    downloadEnded[0] = true;
+                    if (finalProgressDlg != null && finalProgressDlg.isShowing()) {
+                        try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
                     }
                     try {
                         appContext.unregisterReceiver(this); // stop listening, we got our answer

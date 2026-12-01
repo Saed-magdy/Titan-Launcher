@@ -26,18 +26,19 @@ DongfengShineApp/
 │   │   ├── CockpitMediaListenerService.java    # NotificationListener for active MediaSession metadata & art
 │   │   ├── BootReceiver.java                   # Auto-start on boot / screen wake
 │   │   ├── LauncherWatchdog.java               # Crash watchdog: restarts the launcher, falls back to the factory launcher on a crash loop
-│   │   ├── FuelWarningMonitor.java             # Low-fuel popup rules: levels from Settings (default 25% / 15%), once per level until refuelled
-│   │   ├── FuelWarningVoice.java               # Says the low-fuel warning out loud (text-to-speech), or a chime if there is no voice
-│   │   ├── TyreWarningMonitor.java             # Indirect TPMS warning rules: car wheel/system flags (Normal / Warning), once until reset/cleared
-│   │   ├── SpeedAlertMonitor.java              # Speed alert rules: chosen speed (off by default), 3 s over, once until 5 km/h below
-│   │   ├── OfflineTimeKeeper.java              # Locks local timezone & monotonic clock guard against offline China-time fallback
+│   │   ├── FuelWarningMonitor.java             # Low-fuel popup rules: configurable levels (default 25% / 15%), per-trip mute & refuel reset
+│   │   ├── FuelWarningVoice.java               # Spoken navigation-ducked TTS warnings, ToneGenerator alert chime & beep
+│   │   ├── TyreWarningMonitor.java             # Indirect TPMS warning rules & wheel/system alerts with corner TPMS highlights
+│   │   ├── SpeedAlertMonitor.java              # Fixed or Radarbot-adaptive speed alert (0s visual, 1.5s continuous beep, 4s ducked voice + cooldown)
+│   │   ├── OfflineTimeKeeper.java              # Locks local timezone & monotonic clock guard against offline China-time fallback (no silent zone guessing)
 │   │   ├── SteeringWheelKeyHandler.java        # Steering-wheel (SWC) keys for OEM and standard media key events
 │   │   ├── AppRepository.java                  # Installed & OEM head-unit apps: list, icons, cache and launch
-│   │   ├── TripComputer.java                   # Trip A / B: distance from the odometer, fuel used, driving time, average (saved)
-│   │   ├── SystemControlHelper.java            # Wi-Fi / Bluetooth / cellular toggles, memory cleanup, default home, listener rebind
+│   │   ├── TripComputer.java                   # Trip A / B: odometer distance, fuel used, time, avg/max speed, cost & 2h-parked Trip A auto-reset
+│   │   ├── SystemControlHelper.java            # Wi-Fi / Bluetooth / cellular toggles, RAM cleanup with custom protected apps & free/total GB stats
 │   │   ├── AudioSpectrumAnalyzer.java          # Live audio energy, bass beat and 16-band spectrum for the visualizers
-│   │   ├── GitHubUpdateChecker.java            # In-app updater: checks the latest GitHub Release, downloads and opens the installer
-│   │   └── shinewave/                          # Integrated modular Shine Wave engine (21 classes)
+│   │   ├── GitHubUpdateChecker.java            # In-app updater: current vs latest version dialog, percentage progress download & installer launch
+│   │   ├── TitanDiagnostics.java               # Automatic error capture & user-consented diagnostic log/screenshot review
+│   │   └── shinewave/                          # Integrated modular Shine Wave engine (all-source auto-play & continuous cross-folder USB playlist)
 │   │       ├── core/
 │   │       │   ├── AudioSourceType.java        # 5 audio source enum (LOCAL_MUSIC, BLUETOOTH, CAR_RADIO, INTERNET_RADIO, EXTERNAL_APP)
 │   │       │   ├── RepeatMode.java             # OFF / ALL / ONE repeat modes
@@ -69,7 +70,7 @@ DongfengShineApp/
 │   └── com/qinggan/canbus/                     # AIDL/Parcelable CAN telemetry structures (AirConditionState, VehicleState)
 └── assets/
     ├── app.html                                # Lean semantic shell (960×1080 viewport)
-    ├── *.png                                   # Refined launcher icons & transparent TPMS overlay
+    ├── *.png                                   # Refined launcher icons, TPMS car top graphic (`tpms_car_top.png`) & overlay art
     ├── models/c65_car.glb                      # Binary 3D car model, loaded in Phase 2
     ├── textures/lights/                        # Headlight & tail-light textures for the 3D car
     ├── fonts/                                  # Local NotoSansArabic & PlusJakartaSans woff2 fonts
@@ -114,9 +115,9 @@ To prevent synchronous parsing of `three.min.js`, `OrbitControls.js`, `GLTFLoade
   - `window.onShineWaveLocalData` / `onShineWaveRadioData` / `onShineWaveInternetData` / `onShineWaveAppsData` / `onShineWaveQueueData` populate Studio tabs asynchronously.
   - `applySavedSettingsJson(json)` restores persisted language, car personalization, and lock toggles.
 - **WebView → Native (`window.AndroidBridge`):**
-  - Vehicle: `postCanCommand(cmd, data)` (the trunk is refused above 5 km/h or when the speed cannot be read).
-  - Apps & System: `launchApp(pkg)`, `getInstalledAppsJson()`, `getConnectivityStatusJson()`, `openConnectivitySettings(type)`, `setWifiEnabled(bool)`, `setBluetoothEnabled(bool)`, `cleanMemory()`, `dispatchSystemNav(action)`, `controlMedia(...)`, `seekMediaBy(sec)`.
-  - Settings & Maintenance: `saveSettings(json)`, `getSettings()`, `setDefaultLauncher()`, `backupSettings(json)`, `restoreSettings()`, `setAutoBoot(bool)`, `isWatchdogEnabled()`, `setWatchdogEnabled(bool)`, `checkForUpdates()`.
+  - Vehicle: `postCanCommand(cmd, data)` (the trunk is refused above 0 km/h or when the speed cannot be read).
+  - Apps & System: `launchApp(pkg)`, `getInstalledAppsJson()`, `getConnectivityStatusJson()`, `openConnectivitySettings(type)`, `setWifiEnabled(bool)`, `setBluetoothEnabled(bool)`, `cleanMemory()`, `getRamCleanExcludedApps()`, `setRamCleanExcludedApps(json)`, `dispatchSystemNav(action)`, `controlMedia(...)`, `seekMediaBy(sec)`.
+  - Settings, Alerts & Maintenance: `saveSettings(json)`, `getSettings()`, `setDefaultLauncher()`, `backupSettings(json)`, `restoreSettings()`, `getExtraBackupDataJson()`, `restoreExtraBackupDataJson(json)`, `muteFuelWarningForTrip()`, `getAppVersionName()`, `setAutoBoot(bool)`, `isWatchdogEnabled()`, `setWatchdogEnabled(bool)`, `checkForUpdates()`.
   - Shine Wave Engine: `sendShineWaveCommand(cmd)`, `seekMediaTo(sec)`, `toggleShineWaveShuffle()`, `cycleShineWaveRepeat()`, `browseShineWaveLocal(...)`, `getShineWaveRadioState()`, `saveShineWaveRadioFavorite(freqKhz, name)`, `searchShineWaveInternetRadio(...)`, `getShineWaveExternalApps()`, `requestShineWaveQueue()`, `getAudioVisualizerData()`, plus the radio (`tuneShineWaveRadio`, `stepShineWaveRadio`, `seekShineWaveRadio`, `startShineWaveRadioAutoScan`, `playShineWaveDab`...) and queue/station helpers.
   - The complete, always-current list is every method marked `@JavascriptInterface` in `MainActivity.java`.
 

@@ -1,5 +1,53 @@
 # Titan Cockpit Launcher - Changelog
 
+## Release v2.1.9 — 2026-12-02
+
+### العربية (Arabic)
+
+#### أبرز الميزات والتحسينات
+- **تحديث شامل لراديو السيارة والتشغيل التلقائي:**
+  - تطوير تجربة راديو السيارة مع تصفح المحطات والمفضلة وتحسين جودة التشغيل والتنقل.
+  - **تشغيل تلقائي فوري** بمجرد اختيار أي مقطع أو تبديل مصدر الصوت (الراديو، البلوتوث، الملفات المحلية، راديو الإنترنت، التطبيقات الخارجية) دون الحاجة للضغط على زر التشغيل.
+  - **تشغيل متواصل لقوائم فلاشة USB والمجلدات:** عند اختيار مجلد وتشغيله، ينتقل المشغّل تلقائياً إلى المجلد التالي بعد انتهاء المقاطع حتى تشغيل جميع المجلدات بالترتيب.
+- **منظومة التنبيهات ومساعدة السائق:**
+  - **تنبيه انخفاض الوقود:** خفض صوت الموسيقى مؤقتاً أثناء نطق التنبيه الصوتي لتجنب تداخل الأصوات، وإضافة زر **"تذكير لاحقاً (كتم للرحلة)"** لإيقاف تكرار التنبيه خلال الرحلة الحالية حتى التزود بالوقود.
+  - **كارت وتنبيه ضغط الإطارات (TPMS):** تحسين أبعاد صورة السيارة العلوية داخل كارت ضغط الإطارات لتظهر بشكل متناسق غير مضغوط من الجانبين، وإضافة رسم توضيحي في نافذة التحذير يضيء **علامة ضغط الإطارات (TPMS) المجاورة للإطار المتأثر باللون الأحمر** مع دعم خفض صوت الموسيقى وقت النطق.
+  - **تنبيه تجاوز السرعة:** تنبيه مرئي فوري بمجرد تخطي السرعة المحددة (ويختفي فوراً عند النزول عنها)، تليه نغمة تنبيه متكررة بعد `1.5` ثانية دون خفض الموسيقى، ثم تنبيه صوتي ناطق مع خفض صوت الموسيقى عند الاستمرار فوق الحد لمدة `4` ثوانٍ مع فترة تهدئة قابلة للاختيار (`30` / `60` / `120` ثانية). كما تمت إضافة خيار التبديل بين **السرعة المحددة** أو **السرعة القانونية للطريق عبر Radarbot**.
+  - **حماية فتح الشنطة:** السماح بفتح الشنطة فقط عند توقف السيارة تماماً (`0 كم/س`) مع بقاء الفتح متاحاً على وضع `N` أو `P` أثناء التوقف.
+- **كمبيوتر الرحلة والطقس والواجهة:**
+  - **كمبيوتر الرحلة:** عرض **متوسط السرعة** و**أقصى سرعة** في كل من الرحلة A والرحلة B، مع خيار **التصفير التلقائي للرحلة A بعد التوقف لأكثر من ساعتين**.
+  - **الطقس في شريط الحالة:** زيادة المسافة بين التاريخ وأيقونة الطقس، والاحتفاظ بآخر قراءة محفوظة في وضع عدم الاتصال بشفافية هادئة بدلاً من اختفائها، مع إمكانية الضغط على الطقس لعرض توقعات اليوم (العظمى/الصغرى واحتمال المطر ووقت آخر تحديث).
+- **النظام والذاكرة والتحديثات والنسخ الاحتياطي:**
+  - **تنظيف الذاكرة (RAM):** عرض تفاصيل الذاكرة المحرَّرة والمتاحة بعد التنظيف (مثل المساحة المحرَّرة بالميجابايت والمتبقي من إجمالي الجيجابايت)، وإتاحة اختيار تطبيقات إضافية في **قائمة الاستثناءات** لإبقائها مفتوحة أثناء التنظيف.
+  - **النسخ الاحتياطي والاستعادة:** تضمين محطات الراديو المفضلة وإعدادات التشخيص وتطبيقات استثناء الذاكرة داخل ملف النسخة الاحتياطية.
+  - **التحديثات داخل التطبيق:** عرض رقم الإصدار الحالي بجانب زر فحص التحديثات، وعرض ملاحظات الإصدار الجديد وشريط نسبة مئوية أوضح أثناء التحميل.
+  - **إصلاحات اللمس والتوقيت:** منع تحريك نوافذ السيارة ثلاثية الأبعاد عند الضغط على النوافذ المنبثقة فوقها، وتحسين حماية التوقيت بدون إنترنت دون فرض منطقة زمنية خاطئة تلقائياً.
+
+---
+
+### English
+
+#### Highlights & Improvements
+- **Car Radio Overhaul, Instant Auto-Play & Continuous USB Folders:**
+  - Enhanced Car Radio browsing, station favorites sync, and source responsiveness.
+  - **Immediate Auto-Play:** Selecting any track or switching audio sources (Car Radio, Bluetooth, USB/Local Files, Internet Radio, External Apps) now starts playback automatically without pressing Play.
+  - **Continuous Cross-Folder USB Playback:** Finishing a folder automatically queues and plays the next folders in sequence.
+- **Driver Alerts & Safety:**
+  - **Low-Fuel Alert:** Added navigation audio ducking during spoken alerts and a **"Mute for trip"** option that silences repeated warnings for the current trip until refuelling.
+  - **TPMS Card & Warning:** Fixed the top-down car graphic aspect proportions inside the TPMS card so it is no longer horizontally compressed, and added a 4-corner diagram inside the warning popup that highlights the **TPMS icon next to the affected tyre in red** with audio ducking for spoken alerts.
+  - **Speed Alert:** Immediate visual alert as soon as the limit is exceeded (and cleared immediately upon slowing down), repeated beep after `1.5s` without ducking, spoken warning with audio ducking after `4s` sustained overspeed, configurable voice cooldown (`30s` / `60s` / `120s`), and selectable **Fixed Limit** vs **Adaptive Road Limit (via Radarbot)** mode.
+  - **Trunk Safety Interlock:** Trunk release now requires strictly `0 km/h` (still usable in `N` or `P` when stationary).
+- **Trip Computer & Status Bar Weather:**
+  - **Trip Computer:** Added **Avg Speed** and **Max Speed** rows for Trip A & Trip B plus an optional toggle to **auto-reset Trip A after 2 hours parked**.
+  - **Status Bar Weather:** Added clearer spacing between the date and weather, kept cached offline readings visible with dimmed opacity instead of hiding them, and made the weather indicator tappable to show today's High/Low, rain chance, and last update time.
+- **System, Memory, Backup & Updater:**
+  - **RAM Cleanup & Protected Apps:** Clear All now reports freed MB alongside `Free / Total GB`, and Settings lets you pick custom apps to keep open during RAM cleanup.
+  - **Extended Backup & Restore:** Backups now also include favorite/hidden radio stations, diagnostics preferences, and RAM exclusion apps.
+  - **In-App Updater:** Displays the current version badge next to Check for Updates, clear download percentage progress, and release notes inside the update dialog.
+  - **Touch & Offline Clock Fixes:** Prevented modal taps over the 3D car view from moving the 3D windows, and refined offline clock/timezone protection without silently falling back to a default zone.
+
+---
+
 ## Release v2.1.8 — 2026-12-01
 
 ### العربية (Arabic)

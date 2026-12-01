@@ -1691,16 +1691,27 @@ var _paintQueued = false;
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
+    let pointerDownOnCar = false;
+
+    // A tap only counts as a car tap (window / trunk / sunroof / blinker) when the finger
+    // goes down AND comes up on the 3D car picture itself. Taps on any button, card or popup
+    // lying on top of the car (for example the Wi-Fi button in the connectivity popup) must
+    // never move a real window, even if the 3D car is right behind it.
+    function isOnCarPicture(target) {
+      return !!(target && target.closest && target.closest('#canvas-container'));
+    }
 
     window.addEventListener('pointerdown', (e) => {
       pointerDownPos.x = e.clientX;
       pointerDownPos.y = e.clientY;
+      pointerDownOnCar = isOnCarPicture(e.target);
     });
 
     window.addEventListener('pointerup', (e) => {
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (dist > 8) return;
 
+      if (!pointerDownOnCar || !isOnCarPicture(e.target)) return;
       if (e.target.closest('.hud') || e.target.closest('.modal-overlay')) return;
 
       const container = document.getElementById('canvas-container');

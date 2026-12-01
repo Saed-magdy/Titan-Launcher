@@ -484,6 +484,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
 
     @Override
     public void onRadarbotAlert(final String alertType, final int speedLimit, final int distanceMeters) {
+        if (mSpeedAlert != null && speedLimit > 0) {
+            mSpeedAlert.onRadarSpeedLimit(speedLimit, SystemClock.elapsedRealtime());
+        }
         try {
             JSONObject json = new JSONObject();
             json.put("alert", alertType);
@@ -742,6 +745,25 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         public void startShineWaveRadioAutoScan() {
             MainActivity h = host();
             if (h.mShineWave != null) h.mShineWave.startRadioAutoScan();
+        }
+
+        @JavascriptInterface
+        public void enhanceShineWaveRadio() {
+            MainActivity h = host();
+            if (h.mShineWave != null) h.mShineWave.enhanceCarRadio();
+        }
+
+        @JavascriptInterface
+        public void suggestShineWaveRadioName(final int freqKhz, final String lang, final String cityHint) {
+            final MainActivity h = host();
+            if (h.mShineWave == null) return;
+            h.mNetExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    JSONObject data = h.mShineWave.suggestCarRadioStationName(freqKhz, lang, cityHint);
+                    h.evalSwJsCallback("onShineWaveRadioSuggestion", data.toString());
+                }
+            });
         }
 
         @JavascriptInterface
@@ -1013,6 +1035,13 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             });
         }
 
+        /** "Mute for this trip" button in the low-fuel popup. */
+        @JavascriptInterface
+        public void muteFuelWarningForTrip() {
+            MainActivity h = host();
+            if (h.mFuelWarning != null) h.mFuelWarning.muteForTrip();
+        }
+
         /** "Try" button of the speed alert: plays the alert (voice or chime) for the chosen speed. */
         @JavascriptInterface
         public void previewSpeedAlert(final int limit, final boolean voice, final String lang) {
@@ -1203,6 +1232,87 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             GitHubUpdateChecker.checkForUpdates(h, silentIfUpToDate);
         }
 
+        @JavascriptInterface
+        public String getAppVersionName() {
+            try {
+                MainActivity h = host();
+                return h.getPackageManager().getPackageInfo(h.getPackageName(), 0).versionName;
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String getRamCleanExcludedApps() {
+            return SystemControlHelper.getRamCleanExcludedJson(host());
+        }
+
+        @JavascriptInterface
+        public void setRamCleanExcludedApps(final String json) {
+            SystemControlHelper.setRamCleanExcludedJson(host(), json);
+        }
+
+        @JavascriptInterface
+        public String getExtraBackupDataJson() {
+            MainActivity h = host();
+            JSONObject root = new JSONObject();
+            try {
+                android.content.SharedPreferences swPrefs = h.getSharedPreferences(
+                        "shine_wave_integrated_prefs", MODE_PRIVATE);
+                JSONObject radio = new JSONObject();
+                radio.put("favsFm", new org.json.JSONArray(swPrefs.getString("radio_favs_fm", "[]")));
+                radio.put("favsAm", new org.json.JSONArray(swPrefs.getString("radio_favs_am", "[]")));
+                radio.put("unfavsFm", new org.json.JSONArray(swPrefs.getString("radio_unfavs_fm", "[]")));
+                radio.put("unfavsAm", new org.json.JSONArray(swPrefs.getString("radio_unfavs_am", "[]")));
+                root.put("radio", radio);
+
+                JSONObject diag = new JSONObject();
+                diag.put("autoReports", DiagnosticsManager.isAutoReportsEnabled(h));
+                diag.put("autoScreenshots", DiagnosticsManager.isAutoScreenshotsEnabled(h));
+                root.put("diagnostics", diag);
+
+                root.put("ramCleanExcluded", new org.json.JSONArray(
+                        SystemControlHelper.getRamCleanExcludedJson(h)));
+            } catch (Throwable t) {
+                Log.w(TAG, "getExtraBackupDataJson error: " + t.getMessage());
+            }
+            return root.toString();
+        }
+
+        @JavascriptInterface
+        public void restoreExtraBackupDataJson(final String json) {
+            if (json == null || json.isEmpty()) return;
+            MainActivity h = host();
+            try {
+                JSONObject root = new JSONObject(json);
+                JSONObject radio = root.optJSONObject("radio");
+                if (radio != null) {
+                    android.content.SharedPreferences.Editor ed = h.getSharedPreferences(
+                            "shine_wave_integrated_prefs", MODE_PRIVATE).edit();
+                    if (radio.has("favsFm")) ed.putString("radio_favs_fm", radio.getJSONArray("favsFm").toString());
+                    if (radio.has("favsAm")) ed.putString("radio_favs_am", radio.getJSONArray("favsAm").toString());
+                    if (radio.has("unfavsFm")) ed.putString("radio_unfavs_fm", radio.getJSONArray("unfavsFm").toString());
+                    if (radio.has("unfavsAm")) ed.putString("radio_unfavs_am", radio.getJSONArray("unfavsAm").toString());
+                    ed.apply();
+                }
+                JSONObject diag = root.optJSONObject("diagnostics");
+                if (diag != null) {
+                    if (diag.has("autoReports")) {
+                        DiagnosticsManager.setAutoReportsEnabled(h, diag.optBoolean("autoReports", true));
+                    }
+                    if (diag.has("autoScreenshots")) {
+                        DiagnosticsManager.setAutoScreenshotsEnabled(h, diag.optBoolean("autoScreenshots", true));
+                    }
+                }
+                if (root.has("ramCleanExcluded")) {
+                    SystemControlHelper.setRamCleanExcludedJson(
+                            h, root.getJSONArray("ramCleanExcluded").toString());
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "restoreExtraBackupDataJson error: " + t.getMessage());
+            }
+        }
+
         /** Trip computer popup: the current trips A and B as JSON. */
         @JavascriptInterface
         public String getTripData() {
@@ -1306,8 +1416,10 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                     if (!s.canConnected) return;
                     float cap = s.fuelCapacity > 0 ? s.fuelCapacity : 55.0f;
                     double litres = cap * (s.fuelPercentage / 100.0);
+                    String settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
+                    boolean autoResetA = readSettingBoolean(settings, "tripAAutoReset", false);
                     mTrip.onReading(s.odometerValid, s.totalMileage, s.fuelPctValid, litres,
-                            s.speed, SystemClock.elapsedRealtime());
+                            s.speed, SystemClock.elapsedRealtime(), autoResetA);
                 } catch (Exception e) {
                     Log.e(TAG, "Trip computer update failed", e);
                 }
@@ -1551,6 +1663,13 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         } catch (Exception ignored) {}
     }
 
+    /** Text of the "Mute for this trip" button, in the launcher's language. */
+    private static String muteFuelTripLabel(String lang) {
+        if ("ar".equals(lang)) return "تذكير لاحقاً (كتم للرحلة)";
+        if ("ru".equals(lang)) return "Отложить на поездку";
+        return "Mute for trip";
+    }
+
     private void showFuelWarningOverOtherApps(boolean urgent, int pct, final String lang, boolean eastern) {
         String[] t = fuelWarningTexts(urgent, pct, lang, eastern, false);
         // Second (lowest) level only: a button that opens Maps at the nearest petrol stations.
@@ -1560,16 +1679,29 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 openFuelStationSearch(lang);
             }
         } : null;
-        showAlertOverOtherApps(t[0], t[1], t[2], urgent ? findStationLabel(lang) : null, findStation);
+        Runnable muteTrip = new Runnable() {
+            @Override
+            public void run() {
+                if (mFuelWarning != null) mFuelWarning.muteForTrip();
+            }
+        };
+        showAlertOverOtherApps(t[0], t[1], t[2], urgent ? findStationLabel(lang) : null, findStation,
+                muteFuelTripLabel(lang), muteTrip);
     }
 
     /**
      * Popup shown above other apps (Maps, music...) for the fuel and tyre warnings:
      * about 65% of the screen wide and 25% high. OK closes it; it also closes by itself
-     * after 20 seconds. extraLabel/extraAction add an optional second button.
+     * after 20 seconds. extraLabel/extraAction and thirdLabel/thirdAction add optional buttons.
      */
     private void showAlertOverOtherApps(String title, String body, String ok,
                                         String extraLabel, final Runnable extraAction) {
+        showAlertOverOtherApps(title, body, ok, extraLabel, extraAction, null, null);
+    }
+
+    private void showAlertOverOtherApps(String title, String body, String ok,
+                                        String extraLabel, final Runnable extraAction,
+                                        String thirdLabel, final Runnable thirdAction) {
         try {
             dismissFuelWarningDialog();
             @SuppressWarnings("deprecation")
@@ -1582,6 +1714,14 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                     @Override
                     public void onClick(android.content.DialogInterface d, int which) {
                         extraAction.run();
+                    }
+                });
+            }
+            if (thirdLabel != null && thirdAction != null) {
+                builder.setNeutralButton(thirdLabel, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        thirdAction.run();
                     }
                 });
             }
@@ -1768,31 +1908,47 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         }
     }
 
-    /** Called with every speed reading; gives the alert when the chosen speed is passed. */
+    /** Called with every speed reading; evaluates visual (0s), beep (1.5s+), and voice (4s+ with ducking). */
     private void checkSpeedAlert(int kmh) {
         if (mSpeedAlert == null) return;
         String settings = "";
         try {
             settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
         } catch (Exception ignored) {}
-        final int limit = mSpeedAlert.onSpeed(kmh, SystemClock.elapsedRealtime(), settings);
-        if (limit <= 0) return;
+        final SpeedAlertMonitor.AlertAction action = mSpeedAlert.evaluate(
+                kmh, SystemClock.elapsedRealtime(), settings);
+        if (!action.visualStateChanged && !action.playBeep && !action.speakVoice) return;
+
         final String lang = readSettingString(settings, "lang", "en");
         final boolean eastern = "eastern".equals(readSettingString(settings, "numFormat", "western"));
-        final boolean voice = mSpeedAlert.useVoice();
-        Log.i(TAG, "Speed alert: over " + limit + " km/h");
         mHandler.post(new Runnable() {
             @Override
             public void run() {
-                playSpeedAlertSound(limit, lang, voice, null);
-                if (mIsForeground && mWebView != null) {
-                    mWebView.evaluateJavascript("if (typeof window.showSpeedAlert === 'function') { window.showSpeedAlert("
-                            + limit + "); }", null);
-                } else {
-                    // Another app on screen (e.g. Maps): a short message that does not block the map.
-                    try {
-                        Toast.makeText(getApplicationContext(), speedAlertText(limit, lang, eastern, false), Toast.LENGTH_LONG).show();
-                    } catch (Exception ignored) {}
+                if (action.playBeep) {
+                    if (mFuelVoice == null) mFuelVoice = new FuelWarningVoice(MainActivity.this);
+                    mFuelVoice.playBeep();
+                }
+                if (action.speakVoice) {
+                    Log.i(TAG, "Speed alert voice: over " + action.activeLimit + " km/h (road=" + action.isRoadLimit + ")");
+                    playSpeedAlertSound(action.activeLimit, lang, true, null);
+                }
+                if (action.visualStateChanged) {
+                    if (action.visualActive) {
+                        if (mIsForeground && mWebView != null) {
+                            mWebView.evaluateJavascript(
+                                    "if (typeof window.showSpeedAlert === 'function') { window.showSpeedAlert("
+                                            + action.activeLimit + ", " + action.isRoadLimit + "); }", null);
+                        } else {
+                            try {
+                                Toast.makeText(getApplicationContext(),
+                                        speedAlertText(action.activeLimit, lang, eastern, false),
+                                        Toast.LENGTH_SHORT).show();
+                            } catch (Exception ignored) {}
+                        }
+                    } else if (mWebView != null) {
+                        mWebView.evaluateJavascript(
+                                "if (typeof window.hideSpeedAlert === 'function') { window.hideSpeedAlert(); }", null);
+                    }
                 }
             }
         });

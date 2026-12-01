@@ -2,8 +2,10 @@ package com.dongfeng.shinecockpit;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,11 +43,20 @@ final class FuelWarningVoice {
     private TextToSpeech mTts;
     private boolean mTtsReady = false;
     private boolean mTtsFailed = false;
+    private AudioFocusRequest mFocusRequest;
+    private ToneGenerator mBeepTone;
 
     // A message waiting for the voice engine to finish starting.
     private String mPendingText;
     private String mPendingLang;
     private ResultListener mPendingListener;
+
+    private final Runnable mFocusTimeout = new Runnable() {
+        @Override
+        public void run() {
+            releaseFocus();
+        }
+    };
 
     private final AudioManager.OnAudioFocusChangeListener mFocusListener =
             new AudioManager.OnAudioFocusChangeListener() {
@@ -149,15 +160,35 @@ final class FuelWarningVoice {
             return;
         }
         requestFocus();
+        mMain.removeCallbacks(mFocusTimeout);
+        mMain.postDelayed(mFocusTimeout, 8000L);
         Bundle params = new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
         int ok = mTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, UTTERANCE_ID);
         if (ok != TextToSpeech.SUCCESS) {
+            mMain.removeCallbacks(mFocusTimeout);
             releaseFocus();
             chime(listener);
             return;
         }
         if (listener != null) listener.onResult(true);
+    }
+
+    /** Short crisp beep for speed alert (does NOT duck music). */
+    void playBeep() {
+        mMain.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (mBeepTone == null) {
+                        mBeepTone = new ToneGenerator(AudioManager.STREAM_MUSIC, 95);
+                    }
+                    mBeepTone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
+                } catch (Exception e) {
+                    Log.w(TAG, "Could not play beep", e);
+                }
+            }
+        });
     }
 
     /** Just the two short beeps (used by the speed alert when its Voice switch is off). */
@@ -193,7 +224,21 @@ final class FuelWarningVoice {
     @SuppressWarnings("deprecation")
     private void requestFocus() {
         try {
-            if (mAudio != null) {
+            if (mAudio == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (mFocusRequest == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                    mFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                            .setAudioAttributes(attrs)
+                            .setWillPauseWhenDucked(false)
+                            .setOnAudioFocusChangeListener(mFocusListener)
+                            .build();
+                }
+                mAudio.requestAudioFocus(mFocusRequest);
+            } else {
                 mAudio.requestAudioFocus(mFocusListener, AudioManager.STREAM_MUSIC,
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
             }
@@ -202,8 +247,14 @@ final class FuelWarningVoice {
 
     @SuppressWarnings("deprecation")
     private void releaseFocus() {
+        mMain.removeCallbacks(mFocusTimeout);
         try {
-            if (mAudio != null) mAudio.abandonAudioFocus(mFocusListener);
+            if (mAudio == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && mFocusRequest != null) {
+                mAudio.abandonAudioFocusRequest(mFocusRequest);
+            } else {
+                mAudio.abandonAudioFocus(mFocusListener);
+            }
         } catch (Exception ignored) {}
     }
 
@@ -212,6 +263,12 @@ final class FuelWarningVoice {
             if (mTts != null) {
                 mTts.stop();
                 mTts.shutdown();
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (mBeepTone != null) {
+                mBeepTone.release();
+                mBeepTone = null;
             }
         } catch (Exception ignored) {}
         mTts = null;

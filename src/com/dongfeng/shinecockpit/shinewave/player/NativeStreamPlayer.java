@@ -791,8 +791,17 @@ public final class NativeStreamPlayer {
     private void saveQueueSnapshot(long posMs) {
         if (queue.isEmpty()) return;
         try {
+            int total = queue.size();
+            int start = 0;
+            int end = total;
+            if (total > 300) {
+                start = Math.max(0, Math.min(currentIndex - 50, total - 300));
+                end = Math.min(total, start + 300);
+            }
+            int savedIdx = Math.max(0, Math.min(currentIndex - start, Math.max(0, end - start - 1)));
             JSONArray arr = new JSONArray();
-            for (QueueItem q : queue) {
+            for (int i = start; i < end; i++) {
+                QueueItem q = queue.get(i);
                 arr.put(new JSONObject()
                         .put("id", q.id)
                         .put("uri", q.uriString)
@@ -805,7 +814,7 @@ public final class NativeStreamPlayer {
             }
             prefs.edit()
                     .putString("saved_queue_" + queueSource.getKey(), arr.toString())
-                    .putInt("saved_idx_" + queueSource.getKey(), Math.max(0, currentIndex))
+                    .putInt("saved_idx_" + queueSource.getKey(), savedIdx)
                     .putLong("saved_pos_" + queueSource.getKey(), Math.max(0L, posMs))
                     .apply();
         } catch (Throwable ignored) {}

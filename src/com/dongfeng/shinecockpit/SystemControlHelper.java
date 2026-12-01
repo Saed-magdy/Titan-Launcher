@@ -24,6 +24,7 @@ import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.HashSet;
@@ -240,10 +241,44 @@ public final class SystemControlHelper {
             for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")), 0)) {
                 if (ri.activityInfo != null) keep.add(ri.activityInfo.packageName);
             }
+            // User-chosen excluded apps (e.g. Radarbot, ZLink/CarPlay).
+            JSONArray userArr = new JSONArray(getRamCleanExcludedJson(context));
+            for (int i = 0; i < userArr.length(); i++) {
+                String pkg = userArr.optString(i, "").trim();
+                if (!pkg.isEmpty()) keep.add(pkg);
+            }
         } catch (Exception e) {
             Log.w(TAG, "Could not list media/navigation apps to keep", e);
         }
         return keep;
+    }
+
+    private static final String PREF_HUB = "ShineHubPrefs";
+    private static final String KEY_RAM_EXCLUDED = "ram_clean_excluded_pkgs";
+
+    public static String getRamCleanExcludedJson(Context context) {
+        try {
+            SharedPreferences sp = context.getApplicationContext().getSharedPreferences(PREF_HUB, Context.MODE_PRIVATE);
+            String raw = sp.getString(KEY_RAM_EXCLUDED, "[]");
+            return (raw == null || raw.isEmpty()) ? "[]" : raw;
+        } catch (Throwable t) {
+            return "[]";
+        }
+    }
+
+    public static void setRamCleanExcludedJson(Context context, String json) {
+        try {
+            JSONArray in = new JSONArray(json == null ? "[]" : json);
+            JSONArray clean = new JSONArray();
+            for (int i = 0; i < in.length(); i++) {
+                String pkg = in.optString(i, "").trim();
+                if (!pkg.isEmpty()) clean.put(pkg);
+            }
+            context.getApplicationContext().getSharedPreferences(PREF_HUB, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_RAM_EXCLUDED, clean.toString()).apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed saving RAM excluded apps: " + t.getMessage());
+        }
     }
 
     public static void openDefaultLauncherSettings(Context context) {

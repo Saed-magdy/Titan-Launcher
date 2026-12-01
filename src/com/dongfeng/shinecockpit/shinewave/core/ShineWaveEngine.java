@@ -25,7 +25,9 @@ import com.dongfeng.shinecockpit.shinewave.radio.RadioAudioPolicyRouter;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -96,6 +98,7 @@ public final class ShineWaveEngine {
     private final CallInterruptionManager callManager;
 
     private boolean pausedByCall = false;
+    private volatile boolean radioUserMuted = false;
     private boolean dabConnected = false;
     private JSONArray dabItemsJson = new JSONArray();
     private String lastExternalSignature = "";
@@ -270,7 +273,7 @@ public final class ShineWaveEngine {
             @Override
             public void onConnectionChanged(boolean connected) {
                 if (stateModel.getSource() == AudioSourceType.CAR_RADIO) {
-                    stateModel.setPlaying(connected);
+                    stateModel.setPlaying(connected && !radioUserMuted);
                     emitState();
                     emitRadioDataAsync();
                 }
@@ -499,6 +502,26 @@ public final class ShineWaveEngine {
                         if (autoActivate && !callManager.isCallInProgress()) {
                             qingganBt.play();
                             avrcpTracker.sendPassThroughFallback("play");
+                            mainHandler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (stateModel.getSource() != AudioSourceType.BLUETOOTH
+                                            || callManager.isCallInProgress()
+                                            || stateModel.isPlaying()) {
+                                        return;
+                                    }
+                                    executeBg(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            qingganBt.play();
+                                            avrcpTracker.sendPassThroughFallback("play");
+                                            mainHandler.postDelayed(new Runnable() {
+                                                @Override public void run() { avrcpTracker.refresh(); }
+                                            }, 180L);
+                                        }
+                                    });
+                                }
+                            }, 450L);
                         }
                         mainHandler.post(new Runnable() {
                             @Override
@@ -524,6 +547,18 @@ public final class ShineWaveEngine {
                     mainHandler.removeCallbacks(radioSyncRunnable);
                     stateModel.setRadioState("DAB", 0, "جاري الاتصال بـ DAB");
                     dabController.connectAndBrowse(null);
+                    if (autoActivate) {
+                        mainHandler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (stateModel.getSource() == AudioSourceType.CAR_RADIO
+                                        && "DAB".equals(stateModel.getRadioType())
+                                        && !stateModel.isPlaying()) {
+                                    dabController.togglePlayPause();
+                                }
+                            }
+                        }, 500L);
+                    }
                 } else {
                     radioPolicyRouter.requestRadioPolicy();
                     int band = "AM".equalsIgnoreCase(rType) ? FmAmTunerController.BAND_AM : FmAmTunerController.BAND_FM;
@@ -533,10 +568,11 @@ public final class ShineWaveEngine {
                     stateModel.setRadioState(band == FmAmTunerController.BAND_FM ? "FM" : "AM", freq, "راديو السيارة");
                     updateCarRadioTitle();
                     if (autoActivate) {
+                        radioUserMuted = false;
                         fmAmTuner.tuneAsync(band, freq);
                     } else {
                         fmAmTuner.getFactoryBridge().prewarm();
-                        fmAmTuner.setMuteAsync(false);
+                        fmAmTuner.setMuteAsync(radioUserMuted);
                     }
                     mainHandler.removeCallbacks(radioSyncRunnable);
                     mainHandler.postDelayed(radioSyncRunnable, 3000L);
@@ -577,8 +613,19 @@ public final class ShineWaveEngine {
                 syncExternalSession(true);
                 mainHandler.removeCallbacks(externalPollRunnable);
                 mainHandler.postDelayed(externalPollRunnable, 900L);
-                if (autoActivate && !externalRouter.getSelectedPackage().isEmpty()) {
+                if (autoActivate && !callManager.isCallInProgress()) {
                     externalRouter.dispatchCommand("play");
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (stateModel.getSource() == AudioSourceType.EXTERNAL_APP
+                                    && !callManager.isCallInProgress()
+                                    && !stateModel.isPlaying()) {
+                                externalRouter.dispatchCommand("play");
+                                syncExternalSession(true);
+                            }
+                        }
+                    }, 550L);
                 }
                 break;
             }
@@ -641,10 +688,23 @@ public final class ShineWaveEngine {
                     else if ("next".equals(cmd)) dabController.next();
                     else if ("previous".equals(cmd)) dabController.previous();
                 } else {
-                    if ("next".equals(cmd)) fmAmTuner.seekAsync(true);
-                    else if ("previous".equals(cmd)) fmAmTuner.seekAsync(false);
-                    else if ("toggle".equals(cmd)) {
-                        boolean nextMuted = stateModel.isPlaying();
+                    if ("next".equals(cmd)) stepFavoriteCarRadio(true);
+                    else if ("previous".equals(cmd)) stepFavoriteCarRadio(false);
+                    else if ("play".equals(cmd)) {
+                        radioUserMuted = false;
+                        radioPolicyRouter.requestRadioPolicy();
+                        fmAmTuner.setMuteAsync(false);
+                        stateModel.setPlaying(true);
+                        emitState();
+                    } else if ("pause".equals(cmd)) {
+                        radioUserMuted = true;
+                        fmAmTuner.setMuteAsync(true);
+                        stateModel.setPlaying(false);
+                        emitState();
+                    } else if ("toggle".equals(cmd)) {
+                        boolean nextMuted = !radioUserMuted && stateModel.isPlaying();
+                        radioUserMuted = nextMuted;
+                        if (!nextMuted) radioPolicyRouter.requestRadioPolicy();
                         fmAmTuner.setMuteAsync(nextMuted);
                         stateModel.setPlaying(!nextMuted);
                         emitState();
@@ -852,6 +912,7 @@ public final class ShineWaveEngine {
                         long qId = it.optLong("id", -1L);
                         if (qId != -1L) {
                             externalRouter.skipToQueueItem(qId);
+                            externalRouter.dispatchCommand("play");
                         }
                     }
                 }
@@ -953,7 +1014,7 @@ public final class ShineWaveEngine {
                 String label = (band == FmAmTunerController.BAND_FM)
                         ? String.format(Locale.US, "%s · %.1f MHz", activeStationName, freq / 1000.0)
                         : (activeStationName + " · " + freq + " kHz");
-                stateModel.setTrackInfo(label, "راديو السيارة", "", 0L, 0L, true);
+                stateModel.setTrackInfo(label, "راديو السيارة", "", 0L, 0L, !radioUserMuted);
                 emitState();
             }
             root.put("radioType", rType);
@@ -969,6 +1030,7 @@ public final class ShineWaveEngine {
     }
 
     public void selectCarRadioBand(String bandOrType) {
+        radioUserMuted = false;
         selectSource(AudioSourceType.CAR_RADIO, false);
         if ("DAB".equalsIgnoreCase(bandOrType)) {
             mainHandler.removeCallbacks(radioSyncRunnable);
@@ -999,6 +1061,7 @@ public final class ShineWaveEngine {
     }
 
     public void tuneCarRadio(String bandOrType, int freqKhz) {
+        radioUserMuted = false;
         selectSource(AudioSourceType.CAR_RADIO, false);
         if ("DAB".equalsIgnoreCase(bandOrType)) {
             mainHandler.removeCallbacks(radioSyncRunnable);
@@ -1033,8 +1096,97 @@ public final class ShineWaveEngine {
     }
 
     public void seekCarRadio(boolean up) {
+        radioUserMuted = false;
         selectSource(AudioSourceType.CAR_RADIO, false);
         fmAmTuner.seekAsync(up);
+    }
+
+    /**
+     * Cycles forward or backward strictly across saved Favorite stations for the current band
+     * (falling back to scanned stations if no favorites exist, or hardware seek if empty).
+     */
+    public void stepFavoriteCarRadio(final boolean forward) {
+        selectSource(AudioSourceType.CAR_RADIO, false);
+        executeBg(new Runnable() {
+            @Override
+            public void run() {
+                final int band = prefs.getInt(KEY_FM_BAND, FmAmTunerController.BAND_FM);
+                int liveFreq = fmAmTuner.getCurrentFreqKhz();
+                final int curFreq = (fmAmTuner.getCurrentBand() == band && FmAmTunerController.isValidFreq(band, liveFreq))
+                        ? liveFreq
+                        : getSavedFreqForBand(band);
+
+                List<com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station> all =
+                        oemStationRepo.loadStations(band, fmAmTuner.getFactoryBridge());
+                List<com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station> favs = new ArrayList<>();
+                for (com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station s : all) {
+                    if (s.isFavorite) favs.add(s);
+                }
+                List<com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station> pool =
+                        !favs.isEmpty() ? favs : all;
+
+                if (pool.isEmpty()) {
+                    mainHandler.post(new Runnable() {
+                        @Override public void run() { fmAmTuner.seekAsync(forward); }
+                    });
+                    return;
+                }
+
+                Collections.sort(pool, new Comparator<com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station>() {
+                    @Override
+                    public int compare(com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station a,
+                                       com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station b) {
+                        return Integer.compare(a.frequencyKhz, b.frequencyKhz);
+                    }
+                });
+
+                int targetFreq = pool.get(0).frequencyKhz;
+                if (forward) {
+                    boolean picked = false;
+                    for (com.dongfeng.shinecockpit.shinewave.radio.OemStationRepository.Station s : pool) {
+                        if (s.frequencyKhz > curFreq) {
+                            targetFreq = s.frequencyKhz;
+                            picked = true;
+                            break;
+                        }
+                    }
+                    if (!picked) targetFreq = pool.get(0).frequencyKhz;
+                } else {
+                    boolean picked = false;
+                    for (int i = pool.size() - 1; i >= 0; i--) {
+                        if (pool.get(i).frequencyKhz < curFreq) {
+                            targetFreq = pool.get(i).frequencyKhz;
+                            picked = true;
+                            break;
+                        }
+                    }
+                    if (!picked) targetFreq = pool.get(pool.size() - 1).frequencyKhz;
+                }
+
+                final int chosenFreq = targetFreq;
+                final String bandStr = (band == FmAmTunerController.BAND_AM) ? "AM" : "FM";
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        tuneCarRadio(bandStr, chosenFreq);
+                    }
+                });
+            }
+        });
+    }
+
+    public void enhanceCarRadio() {
+        radioUserMuted = false;
+        selectSource(AudioSourceType.CAR_RADIO, false);
+        fmAmTuner.enhanceSignalAsync();
+    }
+
+    public JSONObject suggestCarRadioStationName(int freqKhz, String lang, String cityHint) {
+        int band = (freqKhz >= 531 && freqKhz <= 1629)
+                ? FmAmTunerController.BAND_AM
+                : FmAmTunerController.BAND_FM;
+        return com.dongfeng.shinecockpit.shinewave.radio.FmStationNameResolver.resolve(
+                appContext, band, freqKhz, lang, cityHint);
     }
 
     public void startRadioAutoScan() {
@@ -1042,6 +1194,7 @@ public final class ShineWaveEngine {
             stopRadioAutoScan();
             return;
         }
+        radioUserMuted = false;
         selectSource(AudioSourceType.CAR_RADIO, false);
         int band = prefs.getInt(KEY_FM_BAND, FmAmTunerController.BAND_FM);
         int curFreq = getSavedFreqForBand(band);
@@ -1202,9 +1355,15 @@ public final class ShineWaveEngine {
     private void updateCarRadioTitle() {
         String rType = stateModel.getRadioType();
         int freq = stateModel.getRadioFreqKhz();
-        String label = "DAB".equals(rType) ? "DAB / DAB+"
-                : ("FM".equals(rType) ? String.format(Locale.US, "FM %.1f MHz", freq / 1000.0) : ("AM " + freq + " kHz"));
-        stateModel.setTrackInfo(label, "راديو السيارة", "", 0L, 0L, true);
+        if ("DAB".equals(rType)) {
+            stateModel.setTrackInfo("DAB / DAB+", "راديو السيارة", "", 0L, 0L, true);
+            return;
+        }
+        int band = "AM".equals(rType) ? FmAmTunerController.BAND_AM : FmAmTunerController.BAND_FM;
+        String stationName = oemStationRepo.findStationName(band, freq);
+        String freqText = ("FM".equals(rType) ? String.format(Locale.US, "FM %.1f MHz", freq / 1000.0) : ("AM " + freq + " kHz"));
+        String label = !stationName.isEmpty() ? (stationName + " · " + freqText) : freqText;
+        stateModel.setTrackInfo(label, "راديو السيارة", "", 0L, 0L, !radioUserMuted);
     }
 
     private void handleCallStarted() {

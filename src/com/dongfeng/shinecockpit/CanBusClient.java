@@ -1030,12 +1030,10 @@ public class CanBusClient {
     }
 
     /**
-     * SAFETY: the trunk may only be opened from the screen when the car is standing still.
-     * Above this speed (km/h) the trunk button on the screen is refused.
-     * 5 km/h rather than 0 because the speed reading can flicker between 0 and 1-3 km/h
-     * while parked or creeping in a parking space.
+     * SAFETY: the trunk may only be opened from the screen when the car is completely stopped (0 km/h).
+     * Gear may be P or N, as long as speed is 0 km/h.
      */
-    public static final int TRUNK_MAX_SPEED_KMH = 5;
+    public static final int TRUNK_MAX_SPEED_KMH = 0;
 
     // Possible answers of dispatchCommand(): what happened to the button press.
     /** The command was sent to the car. */

@@ -73,6 +73,23 @@
       });
     }
 
+    // Still on China time in Auto mode: ask the driver to pick the local time zone
+    // (shown in the settings card, and once as a short message after start).
+    var offlineTzHintShown = false;
+    function showOfflineTzChoiceHint(needsChoice) {
+      const desc = document.getElementById('desc-offline-time');
+      const dict = (typeof I18N !== 'undefined' && I18N[state.lang]) || (typeof I18N !== 'undefined' ? I18N['en'] : {});
+      if (desc) {
+        desc.innerText = needsChoice ? (dict['offline_tz_choose'] || 'Head unit is on China time: choose your time zone below')
+                                     : (dict['desc-offline-time'] || 'Prevent reverting to China time when offline');
+        desc.style.color = needsChoice ? '#fbbf24' : '';
+      }
+      if (needsChoice && !offlineTzHintShown && typeof showLauncherToast === 'function') {
+        offlineTzHintShown = true;
+        showLauncherToast(dict['offline_tz_choose_toast'] || 'Clock: choose your time zone in Settings', 6000);
+      }
+    }
+
     window.onNativeClockSync = function (syncObj) {
       try {
         const parsed = typeof syncObj === 'string' ? JSON.parse(syncObj) : syncObj;
@@ -90,6 +107,7 @@
           state.offlineTzMode = parsed.tzMode || 'auto';
         }
         updateOfflineTimeUi(!!parsed.guardEnabled, parsed.tzMode || 'auto');
+        showOfflineTzChoiceHint(!!parsed.needsChoice);
         if (typeof window.updateClock === 'function') window.updateClock();
       } catch (e) {}
     };
@@ -633,7 +651,11 @@
         try { return JSON.parse(window.AndroidBridge.getTripData() || '{}'); } catch (e) { return {}; }
       }
       // Desktop browser preview: example numbers.
-      return { a: { km: 42, minutes: 51, fuelL: 3.1, avg: 7.4 }, b: { km: 3, minutes: 9, fuelL: 0.5, avg: null }, live: false };
+      return {
+        a: { km: 42, minutes: 51, fuelL: 3.1, avg: 7.4, avgSpeed: 49, maxSpeed: 108 },
+        b: { km: 3, minutes: 9, fuelL: 0.5, avg: null, avgSpeed: 20, maxSpeed: 54 },
+        live: false
+      };
     }
 
     function tripTime(minutes, d) {
@@ -651,11 +673,14 @@
       const L = window.toLangDigits;
       const price = getFuelPrice();
       const fuel = typeof t.fuelL === 'number' ? t.fuelL : 0;
+      const spdUnit = d['speed_unit'] || 'km/h';
       const rows = [
         [d['trip_km'], L(t.km || 0) + ' ' + d['trip_kmu']],
         [d['trip_time'], tripTime(t.minutes, d)],
         [d['trip_fuel'], L(fuel.toFixed(1)) + ' ' + d['trip_l']],
         [d['trip_avg'], (typeof t.avg === 'number') ? L(t.avg.toFixed(1)) + ' L/100' : d['trip_after5']],
+        [d['trip_avg_speed'] || 'Avg speed', L(Math.round(t.avgSpeed || 0)) + ' ' + spdUnit],
+        [d['trip_max_speed'] || 'Max speed', L(Math.round(t.maxSpeed || 0)) + ' ' + spdUnit],
         [d['trip_cost'], price > 0 ? L((fuel * price).toFixed(2)) : d['trip_noprice']]
       ];
       col.textContent = '';
@@ -709,12 +734,30 @@
       if (box) { box.classList.toggle('rtl-mode', ar); box.classList.toggle('ltr-mode', !ar); }
       const input = document.getElementById('trip-fuel-price');
       if (input) { const p = getFuelPrice(); input.value = p > 0 ? String(p) : ''; }
+      const chkAutoReset = document.getElementById('chk-trip-a-auto-reset');
+      if (chkAutoReset) chkAutoReset.checked = !!state.tripAAutoReset;
       refreshTripModal();
       modal.style.display = 'flex';
       if (tripRefreshTimer) clearInterval(tripRefreshTimer);
       tripRefreshTimer = setInterval(refreshTripModal, 5000);
     }
     window.openTripModal = openTripModal;
+
+    function onTripAAutoResetChanged(checked) {
+      state.tripAAutoReset = !!checked;
+      try {
+        const raw = (window.AndroidBridge && window.AndroidBridge.getSettings) ? window.AndroidBridge.getSettings()
+          : localStorage.getItem('shine_cockpit_settings');
+        const obj = raw ? JSON.parse(raw) : {};
+        obj.tripAAutoReset = state.tripAAutoReset;
+        const json = JSON.stringify(obj);
+        localStorage.setItem('shine_cockpit_settings', json);
+        if (window.AndroidBridge && window.AndroidBridge.saveSettings) {
+          window.AndroidBridge.saveSettings(json);
+        }
+      } catch (e) {}
+    }
+    window.onTripAAutoResetChanged = onTripAAutoResetChanged;
 
     function closeTripModal(e) {
       if (e && e.target && e.target.id !== 'trip-modal') return;
@@ -785,6 +828,11 @@
       }
       const tpmsBox = document.querySelector('#tpms-modal .modal-box');
       if (tpmsBox) tpmsBox.classList.toggle('tpms-warn-state', !!hasWarn);
+      const anyCorner = !!(state.tpmsWarnings.fl || state.tpmsWarnings.fr || state.tpmsWarnings.rl || state.tpmsWarnings.rr);
+      ['fl', 'fr', 'rl', 'rr'].forEach(function (pos) {
+        const icon = document.getElementById('tpms-card-icon-' + pos);
+        if (icon) icon.classList.toggle('warn', !!(state.tpmsWarnings[pos] || (state.tpmsSystemWarn && !anyCorner)));
+      });
       const cardStat = document.getElementById('tpms-card-status-text');
       const cardDot = document.getElementById('tpms-status-dot');
       if (cardStat && !state.tpmsResetJustDone) {
@@ -1138,37 +1186,135 @@
     }
 
     function cleanAllAppsMemory() {
-      // Shows only what really happened: the real amount freed, no number when it is 0,
-      // and an honest message when the cleanup could not run. Music and maps apps are kept open.
       const ar = state.lang === 'ar';
+      const ru = state.lang === 'ru';
       let ok = false;
       let freedMb = 0;
+      let availMb = 0;
+      let totalMb = 0;
       if (window.AndroidBridge && typeof window.AndroidBridge.cleanMemory === 'function') {
         try {
           const res = JSON.parse(window.AndroidBridge.cleanMemory());
           ok = !!(res && res.ok);
           freedMb = (res && res.freedMb > 0) ? Math.round(res.freedMb) : 0;
+          availMb = (res && res.availMb > 0) ? res.availMb : 0;
+          totalMb = (res && res.totalMb > 0) ? res.totalMb : 0;
         } catch (e) {}
       }
+      const L = window.toLangDigits;
+      const ramDetail = (totalMb > 0)
+        ? (ar
+            ? (' \u2022 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629 ' + L((availMb / 1024).toFixed(1)) + ' / ' + L((totalMb / 1024).toFixed(1)) + ' \u062C\u064A\u062C\u0627')
+            : (ru
+                ? (' \u2022 \u0421\u0432\u043E\u0431\u043E\u0434\u043D\u043E ' + (availMb / 1024).toFixed(1) + ' / ' + (totalMb / 1024).toFixed(1) + ' \u0413\u0411')
+                : (' \u2022 Free RAM ' + (availMb / 1024).toFixed(1) + ' GB / ' + (totalMb / 1024).toFixed(1) + ' GB')))
+        : '';
       let msg;
       if (!window.AndroidBridge) {
-        msg = ar ? '\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629 (\u0645\u0639\u0627\u064A\u0646\u0629)' : '\u2713 Background Apps Closed (preview)';
+        msg = ar
+          ? '\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 \u0661\u0660\u0660 \u0645\u064A\u062C\u0627 \u2022 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629 \u0661.\u0665 / \u0663.\u0660 \u062C\u064A\u062C\u0627 (\u0645\u0639\u0627\u064A\u0646\u0629)'
+          : (ru
+              ? '\u2713 \u041E\u0447\u0438\u0449\u0435\u043D\u043E 100 \u041C\u0411 \u2022 \u0421\u0432\u043E\u0431\u043E\u0434\u043D\u043E 1.5 / 3.0 \u0413\u0411 (\u043F\u0440\u0435\u0434\u043F\u0440.)'
+              : '\u2713 Cleaned 100 MB \u2022 Free RAM 1.5 GB / 3.0 GB (preview)');
       } else if (!ok) {
-        msg = ar ? '\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0622\u0646' : "Couldn't free memory right now";
+        msg = ar ? '\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0622\u0646'
+          : (ru ? '\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u043F\u0430\u043C\u044F\u0442\u044C' : "Couldn't free memory right now");
       } else if (freedMb > 0) {
         msg = ar
-          ? ('\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0648\u062A\u062D\u0631\u064A\u0631 ' + window.toLangDigits(freedMb) + ' \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A')
-          : ('\u2713 Background Apps Closed \u2022 Freed ' + freedMb + ' MB RAM');
+          ? ('\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 ' + L(freedMb) + ' \u0645\u064A\u062C\u0627' + ramDetail)
+          : (ru
+              ? ('\u2713 \u041E\u0447\u0438\u0449\u0435\u043D\u043E ' + freedMb + ' \u041C\u0411' + ramDetail)
+              : ('\u2713 Cleaned ' + freedMb + ' MB' + ramDetail));
       } else {
-        msg = ar ? '\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629' : '\u2713 Background Apps Closed';
+        msg = (ar ? '\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A'
+          : (ru ? '\u2713 \u041F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u0437\u0430\u043A\u0440\u044B\u0442\u044B' : '\u2713 Background Apps Closed')) + ramDetail;
       }
-      showLauncherToast(msg, 2600);
+      showLauncherToast(msg, 3400);
     }
+
+    function getRamExcludedPkgs() {
+      try {
+        const raw = (window.AndroidBridge && window.AndroidBridge.getRamCleanExcludedApps)
+          ? window.AndroidBridge.getRamCleanExcludedApps()
+          : localStorage.getItem('shine_ram_excluded_apps');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.filter(Boolean) : [];
+      } catch (e) { return []; }
+    }
+
+    function saveRamExcludedPkgs(pkgs) {
+      const json = JSON.stringify(pkgs);
+      try { localStorage.setItem('shine_ram_excluded_apps', json); } catch (e) {}
+      if (window.AndroidBridge && window.AndroidBridge.setRamCleanExcludedApps) {
+        try { window.AndroidBridge.setRamCleanExcludedApps(json); } catch (e) {}
+      }
+    }
+
+    function renderRamExcludeList() {
+      const list = document.getElementById('ram-exclude-list');
+      if (!list) return;
+      const excluded = new Set(getRamExcludedPkgs());
+      const ar = state.lang === 'ar';
+      const skip = { vehicle: true, clean: true, 'com.titan.pip': true };
+      const apps = getAllAvailableApps().filter(function (a) { return a && a.pkg && !skip[a.pkg]; });
+      list.textContent = '';
+      apps.forEach(function (app) {
+        const checked = excluded.has(app.pkg);
+        const row = document.createElement('div');
+        row.className = 'ram-exclude-item' + (checked ? ' checked' : '');
+        row.onclick = function () { toggleRamExcludedApp(app.pkg); };
+        const info = document.createElement('div');
+        const nameEl = document.createElement('div');
+        nameEl.className = 'ram-exclude-name';
+        nameEl.textContent = (ar && app.nameAr) ? app.nameAr : (app.name || app.pkg);
+        const pkgEl = document.createElement('div');
+        pkgEl.className = 'ram-exclude-pkg';
+        pkgEl.textContent = app.pkg;
+        info.appendChild(nameEl);
+        info.appendChild(pkgEl);
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = checked;
+        chk.style.width = '22px';
+        chk.style.height = '22px';
+        chk.style.pointerEvents = 'none';
+        row.appendChild(info);
+        row.appendChild(chk);
+        list.appendChild(row);
+      });
+    }
+
+    function toggleRamExcludedApp(pkg) {
+      const pkgs = getRamExcludedPkgs();
+      const idx = pkgs.indexOf(pkg);
+      if (idx === -1) pkgs.push(pkg);
+      else pkgs.splice(idx, 1);
+      saveRamExcludedPkgs(pkgs);
+      renderRamExcludeList();
+    }
+
+    function openRamExcludeModal() {
+      const modal = document.getElementById('ram-exclude-modal');
+      if (!modal) return;
+      renderRamExcludeList();
+      modal.style.display = 'flex';
+    }
+    window.openRamExcludeModal = openRamExcludeModal;
+
+    function closeRamExcludeModal(e) {
+      if (!e || e.target.id === 'ram-exclude-modal' || (e.target.classList && e.target.classList.contains('modal-close'))) {
+        const modal = document.getElementById('ram-exclude-modal');
+        if (modal) modal.style.display = 'none';
+      }
+    }
+    window.closeRamExcludeModal = closeRamExcludeModal;
 
     // Back button handler for Android Home Launcher
     window.onLauncherBackPressed = function() {
       closeQuickAppModal();
       closeCreditsModal();
+      closeRamExcludeModal();
+      closeWeatherForecastModal();
       closeSettings();
       closeFuelWarning();
       closeTripModal();
@@ -1429,7 +1575,24 @@
 /* ========================================================
        SETTINGS MODAL & PERSISTENCE
        ======================================================== */
+    function refreshVersionBadge() {
+      const badge = document.getElementById('lbl-current-version');
+      if (!badge) return;
+      let ver = '2.1.9';
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionName === 'function') {
+        try {
+          const v = window.AndroidBridge.getAppVersionName();
+          if (v) ver = String(v).trim();
+        } catch (e) {}
+      }
+      const d = I18N[state.lang] || I18N['en'];
+      const tpl = d['current_ver_tpl'] || 'Current v{v}';
+      badge.textContent = tpl.replace('{v}', window.toLangDigits(ver));
+    }
+    window.refreshVersionBadge = refreshVersionBadge;
+
     function openSettings() {
+      refreshVersionBadge();
       const modal = document.getElementById('settings-modal');
       if (modal) modal.style.display = 'flex';
       // Halt 3D render completely while settings modal is open to ensure fluid touch response & zero GPU stutter
@@ -1550,9 +1713,17 @@
       SETTINGS_BACKUP_KEYS.forEach(function (k) {
         try { const v = localStorage.getItem(k); if (v !== null) store[k] = v; } catch (e) {}
       });
+      let extraNativeData = null;
+      if (window.AndroidBridge && typeof window.AndroidBridge.getExtraBackupDataJson === 'function') {
+        try {
+          const extraRaw = window.AndroidBridge.getExtraBackupDataJson();
+          if (extraRaw) extraNativeData = JSON.parse(extraRaw);
+        } catch (e) {}
+      }
       return JSON.stringify({
-        app: 'Titan Launcher', type: 'settings-backup', version: 1,
-        created: new Date().toISOString(), userSettings: userSettings, localStorage: store
+        app: 'Titan Launcher', type: 'settings-backup', version: 2,
+        created: new Date().toISOString(), userSettings: userSettings, localStorage: store,
+        extraNativeData: extraNativeData
       }, null, 2);
     }
 
@@ -1602,7 +1773,7 @@
 
     // Checks the file; only known keys with plain text values are accepted.
     function parseSettingsBackup(text) {
-      if (typeof text !== 'string' || !text || text.length > 262144) return null;
+      if (typeof text !== 'string' || !text || text.length > 1048576) return null;
       let obj;
       try { obj = JSON.parse(text); } catch (e) { return null; }
       if (!obj || obj.app !== 'Titan Launcher' || obj.type !== 'settings-backup' || typeof obj.version !== 'number') return null;
@@ -1612,8 +1783,9 @@
         if (typeof src[k] === 'string' && src[k].length <= 65536) store[k] = src[k];
       });
       const us = (obj.userSettings && typeof obj.userSettings === 'object' && !Array.isArray(obj.userSettings)) ? obj.userSettings : null;
-      if (!us && !Object.keys(store).length) return null;
-      return { created: typeof obj.created === 'string' ? obj.created : '', userSettings: us, store: store };
+      const extra = (obj.extraNativeData && typeof obj.extraNativeData === 'object' && !Array.isArray(obj.extraNativeData)) ? obj.extraNativeData : null;
+      if (!us && !Object.keys(store).length && !extra) return null;
+      return { created: typeof obj.created === 'string' ? obj.created : '', userSettings: us, store: store, extraNativeData: extra };
     }
 
     window.onSettingsRestoreFile = function (text) {
@@ -1654,6 +1826,9 @@
         if (window.AndroidBridge && window.AndroidBridge.saveSettings) {
           try { window.AndroidBridge.saveSettings(json); } catch (e) {}
         }
+      }
+      if (p.extraNativeData && window.AndroidBridge && typeof window.AndroidBridge.restoreExtraBackupDataJson === 'function') {
+        try { window.AndroidBridge.restoreExtraBackupDataJson(JSON.stringify(p.extraNativeData)); } catch (e) {}
       }
       const d = settingsDict();
       if (typeof showLauncherToast === 'function') showLauncherToast(d['restore_done'] || '\u2713 Settings restored', 2000);
@@ -1702,7 +1877,7 @@
       const cfg = weatherConfig();
       let cache = null;
       try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
-      if (!cfg.enabled || !cfg.city || !cache || !cache.d || Date.now() - cache.t > WEATHER_MAX_AGE_MS) {
+      if (!cfg.enabled || !cfg.city || !cache || !cache.d) {
         el.style.display = 'none';
         return;
       }
@@ -1712,9 +1887,55 @@
       const hi = Math.round(d.daily.temperature_2m_max[0]);
       const lo = Math.round(d.daily.temperature_2m_min[0]);
       const rain = d.daily.precipitation_probability_max ? (d.daily.precipitation_probability_max[0] || 0) : 0;
+      const isOffline = (Date.now() - cache.t > WEATHER_MAX_AGE_MS) || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      el.classList.toggle('offline', isOffline);
       el.textContent = weatherIcon(d.current.weather_code, rain) + ' ' + L(now) + '\u00B0  ' + L(hi) + '\u00B0/' + L(lo) + '\u00B0';
       el.style.display = '';
     }
+    window.renderWeather = renderWeather;
+
+    function openWeatherForecastModal() {
+      const modal = document.getElementById('weather-forecast-modal');
+      if (!modal) return;
+      const cfg = weatherConfig();
+      let cache = null;
+      try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
+      if (!cfg.enabled || !cfg.city || !cache || !cache.d) return;
+      const d = cache.d;
+      const dict = I18N[state.lang] || I18N['en'];
+      const L = window.toLangDigits;
+      const now = Math.round(d.current.temperature_2m);
+      const hi = Math.round(d.daily.temperature_2m_max[0]);
+      const lo = Math.round(d.daily.temperature_2m_min[0]);
+      const rain = d.daily.precipitation_probability_max ? (d.daily.precipitation_probability_max[0] || 0) : 0;
+      const isOffline = (Date.now() - cache.t > WEATHER_MAX_AGE_MS) || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const titleEl = document.getElementById('weather-modal-title');
+      const iconEl = document.getElementById('weather-modal-icon');
+      const tempEl = document.getElementById('weather-modal-temp');
+      const hiLoEl = document.getElementById('weather-modal-hilo');
+      const rainEl = document.getElementById('weather-modal-rain');
+      const updEl = document.getElementById('weather-modal-updated');
+      if (titleEl) titleEl.textContent = cfg.city.label || (dict['weather-modal-title'] || 'Weather');
+      if (iconEl) iconEl.textContent = weatherIcon(d.current.weather_code, rain);
+      if (tempEl) tempEl.textContent = L(now) + '\u00B0';
+      if (hiLoEl) hiLoEl.textContent = (dict['weather_hi_lo'] || 'High {hi}\u00B0 \u2022 Low {lo}\u00B0').replace('{hi}', L(hi)).replace('{lo}', L(lo));
+      if (rainEl) rainEl.textContent = (dict['weather_rain'] || 'Rain chance: {r}%').replace('{r}', L(Math.round(rain)));
+      if (updEl) {
+        const dt = new Date(cache.t || Date.now());
+        const tStr = L(dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        updEl.textContent = (dict['weather_updated'] || 'Last updated: {t}').replace('{t}', tStr) + (isOffline ? (' \u2022 ' + (dict['weather_offline'] || 'Offline')) : '');
+      }
+      modal.style.display = 'flex';
+    }
+    window.openWeatherForecastModal = openWeatherForecastModal;
+
+    function closeWeatherForecastModal(e) {
+      if (!e || e.target.id === 'weather-forecast-modal') {
+        const modal = document.getElementById('weather-forecast-modal');
+        if (modal) modal.style.display = 'none';
+      }
+    }
+    window.closeWeatherForecastModal = closeWeatherForecastModal;
 
     window.onWeatherData = function (text) {
       if (!text) { renderWeather(); return; }
@@ -1927,6 +2148,13 @@
         box.classList.toggle('rtl-mode', ar);
         box.classList.toggle('ltr-mode', !ar);
       }
+      const tpmsDiagram = document.getElementById('tpms-warn-diagram');
+      if (tpmsDiagram) tpmsDiagram.style.display = 'none';
+      const muteBtn = document.getElementById('fuel-warn-mute');
+      if (muteBtn) {
+        muteBtn.innerText = dict['fuel-warn-mute'] || 'Mute for trip';
+        muteBtn.style.display = '';
+      }
       // "Find a petrol station" appears only on the second (lowest) level.
       const findBtn = document.getElementById('fuel-warn-find');
       if (findBtn) {
@@ -1940,6 +2168,18 @@
       if (typeof requestRender === 'function') requestRender();
     }
     window.showFuelWarning = showFuelWarning;
+
+    function muteFuelWarningForTrip() {
+      closeFuelWarning();
+      if (window.AndroidBridge && typeof window.AndroidBridge.muteFuelWarningForTrip === 'function') {
+        try { window.AndroidBridge.muteFuelWarningForTrip(); } catch (e) {}
+      }
+      const dict = I18N[state.lang] || I18N['en'];
+      if (typeof showLauncherToast === 'function') {
+        showLauncherToast(dict['fuel_muted_toast'] || 'Low fuel warning muted for this trip', 2800);
+      }
+    }
+    window.muteFuelWarningForTrip = muteFuelWarningForTrip;
 
     function closeFuelWarning() {
       const modal = document.getElementById('fuel-warn-modal');
@@ -1987,6 +2227,16 @@
         box.classList.toggle('rtl-mode', ar);
         box.classList.toggle('ltr-mode', !ar);
       }
+      const muteBtn = document.getElementById('fuel-warn-mute');
+      if (muteBtn) muteBtn.style.display = 'none';
+      const tpmsDiagram = document.getElementById('tpms-warn-diagram');
+      if (tpmsDiagram) {
+        tpmsDiagram.style.display = '';
+        ['fl', 'fr', 'rl', 'rr'].forEach(function (pos) {
+          const icon = document.getElementById('tpms-warn-icon-' + pos);
+          if (icon) icon.classList.toggle('warn', isGeneral || posList.indexOf(pos) !== -1);
+        });
+      }
       const findBtn = document.getElementById('fuel-warn-find');
       if (findBtn) {
         findBtn.innerText = dict['tyre-warn-open-tpms'] || 'TPMS Screen';
@@ -2011,34 +2261,71 @@
     var SPEED_ALERT_MIN = 40;
     var SPEED_ALERT_MAX = 200;
     var speedAlertLimit = SPEED_ALERT_DEFAULT;
+    var speedAlertMode = 'fixed';
+    var speedAlertCooldownSec = 60;
     var speedAlertTimer = null;
 
     function renderSpeedAlertLimit() {
       const el = document.getElementById('speed-alert-limit');
       const dict = I18N[state.lang] || I18N['en'];
       if (el) el.innerText = window.toLangDigits(speedAlertLimit) + ' ' + (dict['speed_unit'] || 'km/h');
+      const btnFixed = document.getElementById('btn-speed-mode-fixed');
+      const btnAdapt = document.getElementById('btn-speed-mode-adaptive');
+      if (btnFixed) btnFixed.classList.toggle('active', speedAlertMode !== 'adaptive');
+      if (btnAdapt) btnAdapt.classList.toggle('active', speedAlertMode === 'adaptive');
+      const stepper = document.getElementById('speed-limit-stepper-wrap');
+      if (stepper) stepper.classList.toggle('dimmed', speedAlertMode === 'adaptive');
+      [30, 60, 120].forEach(function (cd) {
+        const b = document.getElementById('btn-speed-cd-' + cd);
+        if (b) b.classList.toggle('active', speedAlertCooldownSec === cd);
+      });
     }
+
+    function setSpeedAlertMode(mode) {
+      speedAlertMode = (mode === 'adaptive') ? 'adaptive' : 'fixed';
+      renderSpeedAlertLimit();
+    }
+    window.setSpeedAlertMode = setSpeedAlertMode;
+
+    function setSpeedAlertCooldown(sec) {
+      speedAlertCooldownSec = (sec === 30 || sec === 120) ? sec : 60;
+      renderSpeedAlertLimit();
+    }
+    window.setSpeedAlertCooldown = setSpeedAlertCooldown;
 
     function stepSpeedAlert(delta) {
       speedAlertLimit = Math.max(SPEED_ALERT_MIN, Math.min(SPEED_ALERT_MAX, speedAlertLimit + delta));
       renderSpeedAlertLimit();
     }
 
-    function showSpeedAlert(limit) {
+    function hideSpeedAlert() {
+      const el = document.getElementById('launcher-toast');
+      if (speedAlertTimer) { clearTimeout(speedAlertTimer); speedAlertTimer = null; }
+      if (el && el.classList.contains('speed-alert')) {
+        el.classList.remove('speed-alert');
+        el.style.display = 'none';
+      }
+    }
+    window.hideSpeedAlert = hideSpeedAlert;
+
+    function showSpeedAlert(limit, isRoadLimit, isPreview) {
       const el = document.getElementById('launcher-toast');
       const dict = I18N[state.lang] || I18N['en'];
-      const text = (dict['speedalert_tpl'] || '\u26A0 Speed over {s} km/h').replace('{s}', window.toLangDigits(limit));
+      const key = isRoadLimit ? 'speedalert_road_tpl' : 'speedalert_tpl';
+      const fallback = isRoadLimit ? '\u26A0 Exceeded road limit {s} km/h' : '\u26A0 Speed over {s} km/h';
+      const text = (dict[key] || fallback).replace('{s}', window.toLangDigits(limit));
       if (!el || typeof showLauncherToast !== 'function') return;
       el.classList.add('speed-alert');
-      showLauncherToast(text, 5000);
+      const dur = isPreview ? 5000 : 12000;
+      showLauncherToast(text, dur);
       if (speedAlertTimer) clearTimeout(speedAlertTimer);
-      speedAlertTimer = setTimeout(function () { el.classList.remove('speed-alert'); speedAlertTimer = null; }, 5000);
+      speedAlertTimer = setTimeout(function () { el.classList.remove('speed-alert'); speedAlertTimer = null; }, dur);
     }
     window.showSpeedAlert = showSpeedAlert;
 
     // "Try" button: the banner here, and the voice or chime in the car.
     function previewSpeedAlert() {
-      showSpeedAlert(speedAlertLimit);
+      showSpeedAlert(speedAlertLimit, speedAlertMode === 'adaptive', true);
       const chkVoice = document.getElementById('chk-speed-voice');
       const voice = !chkVoice || chkVoice.checked;
       if (window.AndroidBridge && window.AndroidBridge.previewSpeedAlert) {
@@ -2060,6 +2347,9 @@
       if (isFinite(v) && v >= SPEED_ALERT_MIN && v <= SPEED_ALERT_MAX) speedAlertLimit = v;
       const chkVoice = document.getElementById('chk-speed-voice');
       if (chkVoice) chkVoice.checked = (s.speedAlertVoice !== false);
+      speedAlertMode = (s.speedAlertMode === 'adaptive') ? 'adaptive' : 'fixed';
+      const cd = Math.round(Number(s.speedAlertCooldownSec));
+      speedAlertCooldownSec = (cd === 30 || cd === 120) ? cd : 60;
       renderSpeedAlertLimit();
       onSpeedAlertToggle();
     }
@@ -2142,7 +2432,10 @@
         tyreWarnVoice: chkTyreVoice ? chkTyreVoice.checked : true,
         speedAlertEnabled: chkSpeedAlert ? chkSpeedAlert.checked : false,
         speedAlertLimit: speedAlertLimit,
-        speedAlertVoice: chkSpeedVoice ? chkSpeedVoice.checked : true
+        speedAlertVoice: chkSpeedVoice ? chkSpeedVoice.checked : true,
+        speedAlertMode: speedAlertMode,
+        speedAlertCooldownSec: speedAlertCooldownSec,
+        tripAAutoReset: !!state.tripAAutoReset
       };
 
       const jsonStr = JSON.stringify(settings);
@@ -2295,6 +2588,12 @@
         applyFuelWarnSettings(s);
         applyTyreWarnSettings(s);
         applySpeedAlertSettings(s);
+        if (s.tripAAutoReset !== undefined) {
+          state.tripAAutoReset = !!s.tripAAutoReset;
+          const chkTripAuto = document.getElementById('chk-trip-a-auto-reset');
+          if (chkTripAuto) chkTripAuto.checked = state.tripAAutoReset;
+        }
+        refreshVersionBadge();
       } catch(e) {
         console.error('[Settings] Error applying saved settings JSON:', e);
       }
@@ -3175,7 +3474,7 @@
       var info = diagInfo || diagLoadInfo() || {};
       var lines = [];
       lines.push(diagTxt('descSummary') + ':');
-      lines.push('v' + (info.versionName || '2.1.8') + ' (' + (info.versionCode !== undefined ? info.versionCode : 12) + ')');
+      lines.push('v' + (info.versionName || '2.1.9') + ' (' + (info.versionCode !== undefined ? info.versionCode : 13) + ')');
       if (info.deviceModel) lines.push(info.deviceModel);
       if (preview.state) lines.push(preview.state);
       lines.push(diagTxt('eventsCount') + ': ' + (preview.events || 0));

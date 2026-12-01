@@ -31,7 +31,7 @@
         <line x1="3" y1="10" x2="21" y2="10"/>
       </svg>
       <span id="sb-date-text">Tuesday, 10 November 2026</span>
-      <span class="sb-weather" id="sb-weather" style="display: none;"></span>
+      <span class="sb-weather" id="sb-weather" onclick="openWeatherForecastModal()" style="display: none; cursor: pointer;"></span>
     </div>
 
     <div class="statusbar-indicators" id="statusbar-indicators">
@@ -297,7 +297,21 @@
               <span class="tpms-card-status-text" id="tpms-card-status-text">NORMAL</span>
             </span>
           </div>
-          <img src="tpms_graphic_transparent.png" class="tpms-custom-img" alt="TPMS Normal Status" style="background: transparent !important;" />
+          <div class="tpms-car-stage">
+            <img src="tpms_car_top.png" class="tpms-car-top-img" alt="TPMS Car" style="background: transparent !important;" />
+            <span class="tpms-corner-badge pos-fl" id="tpms-card-icon-fl" aria-hidden="true">
+              <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+            </span>
+            <span class="tpms-corner-badge pos-fr" id="tpms-card-icon-fr" aria-hidden="true">
+              <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+            </span>
+            <span class="tpms-corner-badge pos-rl" id="tpms-card-icon-rl" aria-hidden="true">
+              <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+            </span>
+            <span class="tpms-corner-badge pos-rr" id="tpms-card-icon-rr" aria-hidden="true">
+              <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+            </span>
+          </div>
           <div id="tpms-card-overlay-msg" style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); background:rgba(134, 239, 172, 0.22); color:#86efac; padding:6px 16px; border-radius:14px; font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif; font-size:13px; font-weight:800; white-space:nowrap; box-shadow:0 0 16px rgba(134,239,172,0.4); display:none;">&#10003; TPMS RESET COMPLETED</div>
         </div>
         <div class="tpms-modal-footer">
@@ -373,6 +387,10 @@
         <span id="lbl-fuel-price">Fuel price per litre</span>
         <input type="number" id="trip-fuel-price" min="0" step="0.01" inputmode="decimal" onchange="saveFuelPrice(this.value)">
       </div>
+      <div class="trip-auto-reset-row">
+        <span id="lbl-trip-a-auto-reset">Auto-reset Trip A after 2h parked</span>
+        <label class="switch"><input type="checkbox" id="chk-trip-a-auto-reset" onchange="onTripAAutoResetChanged(this.checked)"><span class="slider-toggle"></span></label>
+      </div>
       <button class="trip-close-btn" id="trip-close" onclick="closeTripModal()">Close</button>
     </div>
   </div>
@@ -401,11 +419,57 @@
   <div class="modal-overlay interactive" id="fuel-warn-modal" style="z-index: 150;">
     <div class="modal-box ltr-mode fuel-warn-box" id="fuel-warn-box">
       <div class="fuel-warn-title" id="fuel-warn-title">&#9981; Low fuel</div>
+      <div class="tpms-warn-diagram" id="tpms-warn-diagram" style="display: none;">
+        <img src="tpms_car_top.png" class="tpms-warn-car-img" alt="" />
+        <span class="tpms-corner-badge pos-fl" id="tpms-warn-icon-fl" aria-hidden="true">
+          <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+        </span>
+        <span class="tpms-corner-badge pos-fr" id="tpms-warn-icon-fr" aria-hidden="true">
+          <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+        </span>
+        <span class="tpms-corner-badge pos-rl" id="tpms-warn-icon-rl" aria-hidden="true">
+          <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+        </span>
+        <span class="tpms-corner-badge pos-rr" id="tpms-warn-icon-rr" aria-hidden="true">
+          <svg viewBox="0 0 36 36"><path d="M9 7a11 11 0 0 0 0 22M27 7a11 11 0 0 1 0 22M11 29h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="18" y1="11" x2="18" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="18" cy="24" r="1.8" fill="currentColor"/></svg>
+        </span>
+      </div>
       <div class="fuel-warn-msg" id="fuel-warn-msg"></div>
       <div class="fuel-warn-actions">
         <button class="fuel-warn-ok" id="fuel-warn-ok" onclick="closeFuelWarning()">OK</button>
+        <button class="fuel-warn-mute" id="fuel-warn-mute" onclick="muteFuelWarningForTrip()" style="display: none;">Mute for trip</button>
         <button class="fuel-warn-find" id="fuel-warn-find" onclick="findFuelStation()">Find a petrol station</button>
       </div>
+    </div>
+  </div>
+
+  <!-- WEATHER FORECAST QUICK MODAL -->
+  <div class="modal-overlay interactive" id="weather-forecast-modal" style="z-index: 135;" onclick="closeWeatherForecastModal(event)">
+    <div class="modal-box ltr-mode weather-forecast-box" id="weather-forecast-box" onclick="event.stopPropagation()">
+      <div class="weather-modal-city" id="weather-modal-title">Weather Forecast</div>
+      <div class="weather-modal-hero">
+        <span class="weather-modal-icon" id="weather-modal-icon">&#9728;</span>
+        <span class="weather-modal-temp" id="weather-modal-temp">--&deg;</span>
+      </div>
+      <div class="weather-modal-stats">
+        <div class="weather-stat-row" id="weather-modal-hilo"></div>
+        <div class="weather-stat-row" id="weather-modal-rain"></div>
+        <div class="weather-stat-meta" id="weather-modal-updated"></div>
+      </div>
+      <button class="trip-close-btn" id="weather-close" onclick="closeWeatherForecastModal()">Close</button>
+    </div>
+  </div>
+
+  <!-- RAM CLEANUP PROTECTED APPS MODAL -->
+  <div class="modal-overlay interactive" id="ram-exclude-modal" style="z-index: 145;" onclick="closeRamExcludeModal(event)">
+    <div class="modal-box ltr-mode ram-exclude-box" id="ram-exclude-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title" id="ram-exclude-title">Protected Apps (RAM Cleanup)</div>
+        <button class="modal-close" onclick="closeRamExcludeModal()">&times;</button>
+      </div>
+      <div class="ram-exclude-hint" id="ram-exclude-hint">Navigation and music apps are always protected. Select extra apps to keep open:</div>
+      <div class="ram-exclude-list" id="ram-exclude-list"></div>
+      <button class="trip-close-btn" id="btn-ram-exclude-done" onclick="closeRamExcludeModal()">Done</button>
     </div>
   </div>
   <!-- SETTINGS MODAL (Categorized 3-Tab Structure + Multilingual + Borderless Luxury Dark Glass) -->
@@ -514,7 +578,8 @@
               <span class="toggle-label" id="lbl-check-updates">Check for Updates</span>
               <span class="lock-can-stat" id="desc-check-updates">Check GitHub Releases for new APK versions</span>
             </div>
-            <div class="lock-action-wrap">
+            <div class="lock-action-wrap" style="gap: 10px;">
+              <span class="version-badge" id="lbl-current-version"></span>
               <button class="settings-btn" id="btn-check-updates" onclick="triggerManualUpdateCheck()" style="color: #93c5fd; font-weight: 800;">Check Now</button>
             </div>
           </div>
@@ -526,6 +591,15 @@
             <div class="lock-action-wrap" style="gap: 8px;">
               <button class="settings-btn" id="btn-settings-backup" style="white-space: nowrap;" onclick="backupLauncherSettings()">Back Up</button>
               <button class="settings-btn" id="btn-settings-restore" style="white-space: nowrap;" onclick="restoreLauncherSettings()">Restore</button>
+            </div>
+          </div>
+          <div class="lock-control-card" style="margin-bottom: 12px;">
+            <div class="lock-info-col">
+              <span class="toggle-label" id="lbl-ram-exclude">Protected Apps (RAM Cleanup)</span>
+              <span class="lock-can-stat" id="desc-ram-exclude">Keep selected apps open when clearing memory</span>
+            </div>
+            <div class="lock-action-wrap">
+              <button class="settings-btn" id="btn-ram-exclude" onclick="openRamExcludeModal()">Select Apps</button>
             </div>
           </div>
           <div class="lock-control-card" style="margin-bottom: 12px;">
@@ -636,7 +710,11 @@
               <span class="toggle-label" id="lbl-speed-alert">Speed Alert</span>
               <span class="lock-can-stat" id="desc-speed-alert">Alert when driving faster than this speed</span>
               <div class="fuel-warn-levels speed-alert-options">
-                <div class="fuel-level-stepper">
+                <div class="speed-pill-row">
+                  <button type="button" class="settings-btn speed-pill-btn active" id="btn-speed-mode-fixed" onclick="setSpeedAlertMode('fixed')">Fixed Limit</button>
+                  <button type="button" class="settings-btn speed-pill-btn" id="btn-speed-mode-adaptive" onclick="setSpeedAlertMode('adaptive')">Road Limit (Radarbot)</button>
+                </div>
+                <div class="fuel-level-stepper" id="speed-limit-stepper-wrap">
                   <button type="button" class="fuel-step-btn" onclick="stepSpeedAlert(-5)">&minus;</button>
                   <span class="fuel-step-val speed-step-val" id="speed-alert-limit">120 km/h</span>
                   <button type="button" class="fuel-step-btn" onclick="stepSpeedAlert(5)">+</button>
@@ -645,6 +723,12 @@
                 <div class="fuel-voice-row">
                   <span class="fuel-voice-label" id="lbl-speed-voice">Voice</span>
                   <label class="switch"><input type="checkbox" id="chk-speed-voice" checked><span class="slider-toggle"></span></label>
+                </div>
+                <div class="speed-pill-row speed-cd-row">
+                  <span class="fuel-voice-label" id="lbl-speed-cd">Voice Cooldown</span>
+                  <button type="button" class="settings-btn speed-pill-btn" id="btn-speed-cd-30" onclick="setSpeedAlertCooldown(30)">30s</button>
+                  <button type="button" class="settings-btn speed-pill-btn active" id="btn-speed-cd-60" onclick="setSpeedAlertCooldown(60)">60s</button>
+                  <button type="button" class="settings-btn speed-pill-btn" id="btn-speed-cd-120" onclick="setSpeedAlertCooldown(120)">120s</button>
                 </div>
               </div>
             </div>

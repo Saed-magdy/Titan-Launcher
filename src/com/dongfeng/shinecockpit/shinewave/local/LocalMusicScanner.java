@@ -177,7 +177,9 @@ public final class LocalMusicScanner {
     }
 
     /**
-     * Builds a QueueItem list matching the user's current folder or search context.
+     * Builds a QueueItem list starting from the user's current folder and continuing
+     * sequentially across all subsequent folders (wrapping around earlier folders)
+     * so playback never stops at the end of a single folder.
      */
     public List<NativeStreamPlayer.QueueItem> buildQueue(String folderPath, String searchQuery) {
         ensureScanned(false);
@@ -186,25 +188,72 @@ public final class LocalMusicScanner {
         List<NativeStreamPlayer.QueueItem> queue = new ArrayList<>();
 
         synchronized (scanLock) {
-            List<LocalTrack> sourceList;
             if (!query.isEmpty()) {
-                sourceList = new ArrayList<>();
                 for (LocalTrack t : cachedTracks) {
                     if (matchesQuery(t, query)) {
-                        sourceList.add(t);
-                        if (sourceList.size() >= 150) break;
+                        queue.add(t.toQueueItem());
+                        if (queue.size() >= 500) break;
                     }
                 }
-            } else {
-                List<LocalTrack> direct = directTracksByFolder.get(safeFolder);
-                sourceList = (direct != null && !direct.isEmpty()) ? direct : cachedTracks;
+                return queue;
             }
-            int limit = Math.min(sourceList.size(), 150);
-            for (int i = 0; i < limit; i++) {
-                queue.add(sourceList.get(i).toQueueItem());
+
+            List<String> orderedFolders = new ArrayList<>();
+            collectOrderedFoldersLocked("", orderedFolders, new HashSet<String>());
+
+            int startIdx = 0;
+            if (!safeFolder.isEmpty()) {
+                int idx = orderedFolders.indexOf(safeFolder);
+                if (idx >= 0) {
+                    startIdx = idx;
+                }
+            }
+
+            Set<String> addedIds = new HashSet<>();
+            final int maxQueueSize = 2000;
+
+            if (!safeFolder.isEmpty() && !orderedFolders.contains(safeFolder)) {
+                appendFolderTracksLocked(safeFolder, queue, addedIds, maxQueueSize);
+            }
+
+            for (int i = startIdx; i < orderedFolders.size() && queue.size() < maxQueueSize; i++) {
+                appendFolderTracksLocked(orderedFolders.get(i), queue, addedIds, maxQueueSize);
+            }
+            for (int i = 0; i < startIdx && queue.size() < maxQueueSize; i++) {
+                appendFolderTracksLocked(orderedFolders.get(i), queue, addedIds, maxQueueSize);
+            }
+            for (LocalTrack t : cachedTracks) {
+                if (queue.size() >= maxQueueSize) break;
+                if (addedIds.add(t.id)) {
+                    queue.add(t.toQueueItem());
+                }
             }
         }
         return queue;
+    }
+
+    private void collectOrderedFoldersLocked(String folderKey, List<String> out, Set<String> visited) {
+        if (!visited.add(folderKey)) return;
+        out.add(folderKey);
+        List<FolderNode> children = childFoldersByParent.get(folderKey);
+        if (children == null) return;
+        for (FolderNode child : children) {
+            collectOrderedFoldersLocked(child.path, out, visited);
+        }
+    }
+
+    private void appendFolderTracksLocked(String folderKey,
+                                          List<NativeStreamPlayer.QueueItem> queue,
+                                          Set<String> addedIds,
+                                          int maxQueueSize) {
+        List<LocalTrack> tracks = directTracksByFolder.get(folderKey);
+        if (tracks == null) return;
+        for (LocalTrack t : tracks) {
+            if (queue.size() >= maxQueueSize) break;
+            if (addedIds.add(t.id)) {
+                queue.add(t.toQueueItem());
+            }
+        }
     }
 
     private List<LocalTrack> performScan() {

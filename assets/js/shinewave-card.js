@@ -306,6 +306,7 @@
 
   function pickSource(key) {
     toggleSources(false);
+    applySourceSelection(key);
     openQuickPicker(key);
   }
 
@@ -503,8 +504,14 @@
       });
       var dn = document.getElementById('swqp-r-dn');
       var up = document.getElementById('swqp-r-up');
-      if (dn) dn.addEventListener('click', function () { if (bridge()) bridge().seekShineWaveRadio(false); else if (window.simStepShineWaveTrack) { window.simSwitchShineWaveSource('CAR_RADIO'); window.simStepShineWaveTrack(-1); renderQuickPickerControls(); } });
-      if (up) up.addEventListener('click', function () { if (bridge()) bridge().seekShineWaveRadio(true); else if (window.simStepShineWaveTrack) { window.simSwitchShineWaveSource('CAR_RADIO'); window.simStepShineWaveTrack(1); renderQuickPickerControls(); } });
+      if (dn) dn.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('previous');
+        else if (window.simStepShineWaveTrack) { window.simSwitchShineWaveSource('CAR_RADIO'); window.simStepShineWaveTrack(-1); renderQuickPickerControls(); }
+      });
+      if (up) up.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('next');
+        else if (window.simStepShineWaveTrack) { window.simSwitchShineWaveSource('CAR_RADIO'); window.simStepShineWaveTrack(1); renderQuickPickerControls(); }
+      });
     } else {
       ctrl.innerHTML = '';
     }
