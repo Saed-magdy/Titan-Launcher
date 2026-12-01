@@ -1,6 +1,26 @@
 # Titan Cockpit Launcher - Changelog
 
-## Release v2.1.7 – 2026-11-26
+## Release v2.1.8 — 2026-12-01
+
+### العربية
+
+#### إصلاح تجمد تغيير مصدر الصوت
+- إزالة القفل الذي كان يُمسك أثناء استدعاء `AudioPolicyManager` التابع للنظام، وهو السبب المباشر لتجمد الواجهة عند تبديل المصدر.
+- تنفيذ كل أوامر توجيه الصوت على خيط خلفي واحد وبالترتيب، فلا تنتظر واجهة التطبيق خدمة الصوت أبدًا.
+- إذا تأخرت تهيئة خدمة الصوت، يُنفَّذ الطلب بأفضل جهد أو يُهمَل بعد مهلة قصيرة بدلًا من تعليق التطبيق.
+- تأجيل تفعيل المصدر المحفوظ خطوة واحدة بعد بدء التطبيق بدلًا من تنفيذه داخل الـconstructor.
+
+### English
+
+#### Source-switch freeze fix
+- Removed the bridge lock held across OEM `AudioPolicyManager` calls — the direct cause of the UI freeze when changing audio source.
+- All audio routing calls now run in order on a single background thread; the UI thread never waits on them.
+- If the OEM audio service is slow to initialize, the app proceeds best-effort or drops the request after a short timeout instead of hanging.
+- The saved source is activated one main-loop tick after startup instead of inside the constructor.
+
+---
+
+## Release v2.1.7 — 2026-11-26
 
 ### أولاً: اللغة العربية
 

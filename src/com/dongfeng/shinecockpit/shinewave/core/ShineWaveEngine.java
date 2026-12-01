@@ -315,7 +315,20 @@ public final class ShineWaveEngine {
         this.callManager.start();
         fmAmTuner.rememberDesiredBandAndFreq(initBand, initFreq);
 
-        activateSourceInternal(savedSource, false);
+        // v2.1.8 freeze fix: do not touch the OEM audio policy layer from the constructor.
+        // MainActivity.onCreate() obtains this singleton on the UI thread, and activating
+        // CAR_RADIO here used to enter AudioPolicyManager before the first frame. Activation
+        // now runs one main-loop tick later and is skipped if the source already changed.
+        final AudioSourceType initialSource = savedSource;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                String persistedKey = prefs.getString(KEY_SOURCE, initialSource.getKey());
+                if (stateModel.getSource() == initialSource && initialSource.getKey().equals(persistedKey)) {
+                    activateSourceInternal(initialSource, false);
+                }
+            }
+        });
     }
 
     public void addListener(Listener l) {

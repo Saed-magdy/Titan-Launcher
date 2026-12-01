@@ -8,11 +8,16 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Universal Hardware Audio Policy Bridge for Dongfeng / Qinggan OS.
@@ -24,6 +29,21 @@ import java.lang.reflect.Proxy;
  * - Local / Media playback (streamType = 3)
  * <p>
  * This prevents the silence bug where car hardware DSP unmutes only after launching OEM music.
+ * <p>
+ * LOCKING RULE (the v2.1.8 freeze fix):
+ * AudioPolicyManager.dispatchInitResult() holds its mInitListeners monitor while invoking
+ * OnInitListener.onResult(). AudioPolicyManager.getInstance() can hold that same monitor
+ * while we are inside it (through addOnInitListener). Holding a bridge lock across either
+ * call creates a permanent lock inversion, which is exactly the ANR seen on 2.1.7:
+ * <pre>
+ *   QGAudioPolicyInit: holds bridge.lock -&gt; getInstance() -&gt; waits mInitListeners
+ *   callback thread:   holds mInitListeners -&gt; onResult() -&gt; waits bridge.lock
+ *   main thread:       waits bridge.lock -&gt; application frozen
+ * </pre>
+ * Therefore:
+ * 1. No bridge monitor is ever held while calling AudioPolicyManager.
+ * 2. onResult() never calls back into AudioPolicyManager (it only records flags).
+ * 3. Every request/abandon runs on one serialized background thread, never on the UI thread.
  */
 public final class QingganAudioPolicyBridge {
     private static final String TAG = "QGAudioPolicyBridge";
@@ -38,6 +58,11 @@ public final class QingganAudioPolicyBridge {
     public static final int STREAM_MUSIC = 3;
     public static final int STREAM_A2DP = 4;
     public static final int STREAM_RADIO = 21;
+
+    /** How long a queued routing request waits for the OEM manager to finish init. */
+    private static final long INIT_WAIT_MS = 3000L;
+    /** Maximum number of init attempts when class resolution / getInstance throws. */
+    private static final int MAX_INIT_ATTEMPTS = 2;
 
     private static volatile QingganAudioPolicyBridge sInstance;
 
@@ -55,19 +80,40 @@ public final class QingganAudioPolicyBridge {
     private final Context appContext;
     private final AudioManager audioManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Object lock = new Object();
 
-    private Class<?> managerClass;
-    private Class<?> initListenerClass;
-    private Class<?> policyListenerClass;
-    private Object policyManager;
-    private Object initListenerProxy;
-    private Object policyListenerProxy;
+    /**
+     * Guards ONLY the small init-state flags below. Never call OEM code while holding
+     * this monitor, and never block the OEM callback on it for longer than a few assignments.
+     */
+    private final Object stateLock = new Object();
 
-    private volatile boolean initialized = false;
-    private volatile boolean initInProgress = false;
+    /** Serializes every call into AudioPolicyManager. Binder calls never run on the UI thread. */
+    private final ExecutorService oemExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "QGAudioPolicyOps");
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
+    private volatile Class<?> managerClass;
+    private volatile Class<?> initListenerClass;
+    private volatile Class<?> policyListenerClass;
+    private volatile Object policyManager;
+    private volatile Object initListenerProxy;
+    private volatile Object policyListenerProxy;
+
+    // All of the following fields are guarded by stateLock.
+    private boolean managerAssigned = false;
+    private boolean initialized = false;
+    private boolean initFailed = false;
+    private boolean initInProgress = false;
+    private int initAttempts = 0;
+
     private volatile int currentRoutingStream = -1;
-    private volatile int pendingStream = -1;
+    /** Set when the OEM never delivers onResult, so later requests do not wait again. */
+    private volatile boolean skipInitWait = false;
 
     private QingganAudioPolicyBridge(Context context) {
         this.appContext = context.getApplicationContext();
@@ -76,27 +122,54 @@ public final class QingganAudioPolicyBridge {
     }
 
     public void ensureManagerInitializedAsync() {
-        synchronized (lock) {
-            if (initialized || initInProgress) return;
+        synchronized (stateLock) {
+            if (initInProgress || managerAssigned) return;
+            if (initAttempts >= MAX_INIT_ATTEMPTS) return;
             initInProgress = true;
+            initAttempts++;
+            initFailed = false;
         }
 
         new Thread(new Runnable() {
             @Override
             public void run() {
-                synchronized (lock) {
-                    try {
-                        resolveClassesLocked();
-                        createInitListenerProxyLocked();
-                        createPolicyListenerProxyLocked();
+                Object mgr = null;
+                boolean failed = false;
+                try {
+                    resolveClasses();
+                    createInitListenerProxy();
+                    createPolicyListenerProxy();
 
-                        Method getInstance = managerClass.getMethod("getInstance", Context.class, initListenerClass);
-                        policyManager = getInstance.invoke(null, appContext, initListenerProxy);
-                        Log.i(TAG, "AudioPolicyManager.getInstance returned: " + policyManager);
-                    } catch (Throwable t) {
-                        Log.w(TAG, "AudioPolicyManager init exception: " + t.getMessage());
-                        initInProgress = false;
+                    Method getInstance = managerClass.getMethod("getInstance", Context.class, initListenerClass);
+                    mgr = getInstance.invoke(null, appContext, initListenerProxy);
+                    Log.i(TAG, "AudioPolicyManager.getInstance returned: " + mgr);
+                    if (mgr == null) {
+                        failed = true;
                     }
+                } catch (Throwable t) {
+                    Log.w(TAG, "AudioPolicyManager init exception: " + t.getMessage());
+                    failed = true;
+                }
+
+                boolean retry = false;
+                synchronized (stateLock) {
+                    policyManager = mgr;
+                    managerAssigned = (mgr != null);
+                    initInProgress = false;
+                    if (failed) {
+                        initFailed = true;
+                        retry = initAttempts < MAX_INIT_ATTEMPTS;
+                    }
+                    stateLock.notifyAll();
+                }
+
+                if (retry) {
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            ensureManagerInitializedAsync();
+                        }
+                    }, 900L);
                 }
             }
         }, "QGAudioPolicyInit").start();
@@ -104,106 +177,205 @@ public final class QingganAudioPolicyBridge {
 
     /**
      * Routes hardware DSP audio to Media/Music (streamType = 3).
+     * Returns immediately; the actual OEM call runs on the audio policy worker.
      */
     public boolean routeToMusic() {
         requestMediaAudioFocus();
-        synchronized (lock) {
-            ensureClassesAvailable();
-            if (policyManager == null) return false;
-            try {
-                Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
-                Object res = m.invoke(policyManager, policyListenerProxy, STREAM_MUSIC);
-                Log.i(TAG, "requestAudioPolicy(3) music returned: " + res);
-                currentRoutingStream = STREAM_MUSIC;
-                return true;
-            } catch (Throwable t) {
-                Log.w(TAG, "routeToMusic failed: " + t.getMessage());
-                return false;
-            }
-        }
+        return enqueueRoute(STREAM_MUSIC);
     }
 
     /**
      * Routes hardware DSP audio to Bluetooth A2DP Sink (streamType = 4).
-     * Calls requestAudioPolicyForVehicleBtMusicOnly() or requestAudioPolicy(listener, 4).
+     * Returns immediately; the actual OEM call runs on the audio policy worker.
      */
     public boolean routeToBluetooth() {
         requestMediaAudioFocus();
-        synchronized (lock) {
-            ensureClassesAvailable();
-            if (policyManager == null) {
-                Log.w(TAG, "policyManager is null, cannot route to BT");
-                return false;
-            }
-
-            try {
-                // 1. Try dedicated factory method: requestAudioPolicyForVehicleBtMusicOnly(listener)
-                try {
-                    Method m = managerClass.getMethod("requestAudioPolicyForVehicleBtMusicOnly", policyListenerClass);
-                    Object res = m.invoke(policyManager, policyListenerProxy);
-                    int code = (res instanceof Number) ? ((Number) res).intValue() : 1;
-                    Log.i(TAG, "requestAudioPolicyForVehicleBtMusicOnly returned: " + code);
-                    currentRoutingStream = STREAM_A2DP;
-                    return code == 1 || code == 3;
-                } catch (NoSuchMethodException ignored) {}
-
-                // 2. Try requestAudioPolicyEx(listener, 4, -1, "300", 1) or requestAudioPolicy(listener, 4)
-                try {
-                    Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
-                    Object res = m.invoke(policyManager, policyListenerProxy, STREAM_A2DP);
-                    Log.i(TAG, "requestAudioPolicy(4) returned: " + res);
-                    currentRoutingStream = STREAM_A2DP;
-                    return true;
-                } catch (Throwable t) {
-                    Log.w(TAG, "requestAudioPolicy fallback error: " + t.getMessage());
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "routeToBluetooth failed: " + t.getMessage());
-            }
-            return false;
-        }
+        return enqueueRoute(STREAM_A2DP);
     }
 
     /**
      * Routes hardware DSP audio to Car Radio Tuner (streamType = 21 / already-active type = 3).
+     * Returns immediately; the actual OEM call runs on the audio policy worker.
      */
     public boolean routeToRadio() {
-        synchronized (lock) {
-            ensureClassesAvailable();
-            if (policyManager == null) {
-                pendingStream = STREAM_RADIO;
-                return false;
-            }
-            if (!initialized && initInProgress) {
-                pendingStream = STREAM_RADIO;
-            }
+        return enqueueRoute(STREAM_RADIO);
+    }
 
-            try {
-                int policyType = STREAM_RADIO;
-                try {
-                    Object info = policyManager.getClass().getMethod("getCurrentAudioPolicyInfo").invoke(policyManager);
-                    if (info != null) {
-                        Object stream = info.getClass().getMethod("getStreamType").invoke(info);
-                        if (stream instanceof Number && ((Number) stream).intValue() == STREAM_RADIO) {
-                            policyType = 3;
-                        }
-                    }
-                } catch (Throwable ignored) {}
-
-                Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
-                Object res = m.invoke(policyManager, policyListenerProxy, policyType);
-                boolean accepted = (res instanceof Boolean && (Boolean) res)
-                        || (res instanceof Number && ((Number) res).intValue() != 0);
-                Log.i(TAG, "requestAudioPolicy(" + policyType + ") radio returned: " + res);
-                if (accepted) {
-                    currentRoutingStream = STREAM_RADIO;
-                    pendingStream = -1;
+    /**
+     * Releases active hardware policy (standby / normal media routing).
+     * Returns immediately; the actual OEM call runs on the audio policy worker.
+     */
+    public void abandonCurrentPolicy() {
+        try {
+            oemExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    applyAbandon();
                 }
-                ensureRadioStreamAudible();
-                return accepted;
-            } catch (Throwable t) {
-                Log.w(TAG, "routeToRadio failed: " + t.getMessage());
-                return false;
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private boolean enqueueRoute(final int stream) {
+        try {
+            oemExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    applyRoute(stream);
+                }
+            });
+            return true;
+        } catch (RejectedExecutionException e) {
+            Log.w(TAG, "Audio policy executor rejected route " + stream);
+            return false;
+        }
+    }
+
+    private void applyRoute(int stream) {
+        if (!awaitManagerReady()) return;
+        Object mgr = policyManager;
+        if (mgr == null) return;
+        switch (stream) {
+            case STREAM_MUSIC:
+                applyMusic(mgr);
+                break;
+            case STREAM_A2DP:
+                applyBluetooth(mgr);
+                break;
+            case STREAM_RADIO:
+                applyRadio(mgr);
+                break;
+        }
+    }
+
+    /**
+     * Waits for getInstance() to return AND for OnInitListener.onResult(true), without
+     * ever holding stateLock while the OEM is being called. If the manager exists but the
+     * OEM never reports init, requests proceed best-effort (matching 2.1.7 behaviour);
+     * if there is no manager at all, the request is dropped and the UI keeps running.
+     */
+    private boolean awaitManagerReady() {
+        if (skipInitWait) {
+            return policyManager != null;
+        }
+        long deadline = SystemClock.uptimeMillis() + INIT_WAIT_MS;
+        synchronized (stateLock) {
+            while (true) {
+                if (managerAssigned && initialized) {
+                    return true;
+                }
+                if (managerAssigned && initFailed) {
+                    // Matches 2.1.7 behaviour: if the manager exists, attempt routing even when
+                    // the OEM reported init=false. The call is guarded by try/catch and cannot
+                    // freeze the UI.
+                    Log.w(TAG, "OEM reported init=false; attempting routing anyway");
+                    return true;
+                }
+                if (initFailed && initAttempts >= MAX_INIT_ATTEMPTS) {
+                    Log.w(TAG, "Audio policy manager unavailable; dropping request");
+                    return false;
+                }
+                long remaining = deadline - SystemClock.uptimeMillis();
+                if (remaining <= 0L) {
+                    if (managerAssigned) {
+                        // The OEM manager exists but never reported init. Proceed best-effort:
+                        // requestAudioPolicy() may briefly wait on the OEM's own monitor, which
+                        // is safe here because this thread holds no bridge lock.
+                        skipInitWait = true;
+                        Log.w(TAG, "OnInitListener not received after " + INIT_WAIT_MS + " ms; proceeding best-effort");
+                        return true;
+                    }
+                    Log.w(TAG, "Audio policy manager unavailable after " + INIT_WAIT_MS + " ms; dropping request");
+                    return false;
+                }
+                try {
+                    stateLock.wait(remaining);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+    }
+
+    private void applyMusic(Object mgr) {
+        try {
+            Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
+            Object res = m.invoke(mgr, policyListenerProxy, STREAM_MUSIC);
+            Log.i(TAG, "requestAudioPolicy(3) music returned: " + res);
+            currentRoutingStream = STREAM_MUSIC;
+        } catch (Throwable t) {
+            Log.w(TAG, "routeToMusic failed: " + t.getMessage());
+        }
+    }
+
+    private void applyBluetooth(Object mgr) {
+        try {
+            // 1. Try dedicated factory method: requestAudioPolicyForVehicleBtMusicOnly(listener)
+            try {
+                Method m = managerClass.getMethod("requestAudioPolicyForVehicleBtMusicOnly", policyListenerClass);
+                Object res = m.invoke(mgr, policyListenerProxy);
+                int code = (res instanceof Number) ? ((Number) res).intValue() : 1;
+                Log.i(TAG, "requestAudioPolicyForVehicleBtMusicOnly returned: " + code);
+                currentRoutingStream = STREAM_A2DP;
+                return;
+            } catch (NoSuchMethodException ignored) {
+            }
+
+            // 2. Try requestAudioPolicyEx(listener, 4, -1, "300", 1) or requestAudioPolicy(listener, 4)
+            Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
+            Object res = m.invoke(mgr, policyListenerProxy, STREAM_A2DP);
+            Log.i(TAG, "requestAudioPolicy(4) returned: " + res);
+            currentRoutingStream = STREAM_A2DP;
+        } catch (Throwable t) {
+            Log.w(TAG, "routeToBluetooth failed: " + t.getMessage());
+        }
+    }
+
+    private void applyRadio(Object mgr) {
+        try {
+            int policyType = STREAM_RADIO;
+            try {
+                Object info = mgr.getClass().getMethod("getCurrentAudioPolicyInfo").invoke(mgr);
+                if (info != null) {
+                    Object stream = info.getClass().getMethod("getStreamType").invoke(info);
+                    if (stream instanceof Number && ((Number) stream).intValue() == STREAM_RADIO) {
+                        policyType = 3;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+
+            Method m = managerClass.getMethod("requestAudioPolicy", policyListenerClass, int.class);
+            Object res = m.invoke(mgr, policyListenerProxy, policyType);
+            boolean accepted = (res instanceof Boolean && (Boolean) res)
+                    || (res instanceof Number && ((Number) res).intValue() != 0);
+            Log.i(TAG, "requestAudioPolicy(" + policyType + ") radio returned: " + res);
+            if (accepted) {
+                currentRoutingStream = STREAM_RADIO;
+            }
+            ensureRadioStreamAudible(mgr);
+        } catch (Throwable t) {
+            Log.w(TAG, "routeToRadio failed: " + t.getMessage());
+        }
+    }
+
+    private void applyAbandon() {
+        if (!awaitManagerReady()) return;
+        Object mgr = policyManager;
+        if (mgr == null) return;
+        try {
+            Method m = managerClass.getMethod("abandonAudioPolicy");
+            m.invoke(mgr);
+            Log.i(TAG, "abandonAudioPolicy() called");
+            currentRoutingStream = -1;
+        } catch (Throwable ignored) {
+            try {
+                Method m = managerClass.getMethod("abandonAudioPolicy", policyListenerClass);
+                m.invoke(mgr, policyListenerProxy);
+                currentRoutingStream = -1;
+            } catch (Throwable ignored2) {
             }
         }
     }
@@ -211,21 +383,22 @@ public final class QingganAudioPolicyBridge {
     /**
      * Ensures STREAM_RADIO (21) on qg.audio_policy is un-gated and not stuck at volume 0.
      */
-    private void ensureRadioStreamAudible() {
+    private void ensureRadioStreamAudible(Object mgr) {
         try {
-            if (policyManager != null) {
-                Object curObj = policyManager.getClass().getMethod("getStreamVolume", int.class).invoke(policyManager, STREAM_RADIO);
-                Object maxObj = policyManager.getClass().getMethod("getStreamMaxVolume", int.class).invoke(policyManager, STREAM_RADIO);
+            if (mgr != null) {
+                Object curObj = mgr.getClass().getMethod("getStreamVolume", int.class).invoke(mgr, STREAM_RADIO);
+                Object maxObj = mgr.getClass().getMethod("getStreamMaxVolume", int.class).invoke(mgr, STREAM_RADIO);
                 if (curObj instanceof Number) {
                     int curVol = ((Number) curObj).intValue();
                     int maxVol = (maxObj instanceof Number) ? ((Number) maxObj).intValue() : 30;
                     int targetVol = (curVol <= 0 && maxVol > 0) ? Math.max(1, maxVol / 3) : Math.max(1, curVol);
-                    policyManager.getClass().getMethod("setStreamVolume", int.class, int.class, int.class)
-                            .invoke(policyManager, STREAM_RADIO, targetVol, 0);
+                    mgr.getClass().getMethod("setStreamVolume", int.class, int.class, int.class)
+                            .invoke(mgr, STREAM_RADIO, targetVol, 0);
                     return;
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        }
 
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -260,7 +433,8 @@ public final class QingganAudioPolicyBridge {
                     }
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        }
     }
 
     private static Integer transactAudioInt(IBinder binder, String desc, int code, int streamType) {
@@ -280,27 +454,6 @@ public final class QingganAudioPolicyBridge {
         }
     }
 
-    /**
-     * Releases active hardware policy (standby / normal media routing).
-     */
-    public void abandonCurrentPolicy() {
-        synchronized (lock) {
-            if (policyManager == null) return;
-            try {
-                Method m = managerClass.getMethod("abandonAudioPolicy");
-                m.invoke(policyManager);
-                Log.i(TAG, "abandonAudioPolicy() called");
-                currentRoutingStream = -1;
-            } catch (Throwable ignored) {
-                try {
-                    Method m = managerClass.getMethod("abandonAudioPolicy", policyListenerClass);
-                    m.invoke(policyManager, policyListenerProxy);
-                    currentRoutingStream = -1;
-                } catch (Throwable ignored2) {}
-            }
-        }
-    }
-
     private void requestMediaAudioFocus() {
         try {
             if (audioManager != null) {
@@ -316,37 +469,26 @@ public final class QingganAudioPolicyBridge {
                     audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
                 }
             }
-        } catch (Throwable ignored) {}
-    }
-
-    private void ensureClassesAvailable() {
-        if (managerClass == null || policyManager == null) {
-            try {
-                resolveClassesLocked();
-                createInitListenerProxyLocked();
-                createPolicyListenerProxyLocked();
-                Method getInstance = managerClass.getMethod("getInstance", Context.class, initListenerClass);
-                policyManager = getInstance.invoke(null, appContext, initListenerProxy);
-            } catch (Throwable t) {
-                Log.w(TAG, "ensureClassesAvailable: " + t.getMessage());
-            }
+        } catch (Throwable ignored) {
         }
     }
 
-    private void resolveClassesLocked() throws Exception {
+    private void resolveClasses() throws Exception {
         if (managerClass != null && initListenerClass != null && policyListenerClass != null) return;
 
         Class<?> mCls = null;
         try {
             mCls = Class.forName(MANAGER_CLASS);
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        }
 
         if (mCls == null) {
             try {
                 Context musicCtx = appContext.createPackageContext(OEM_MUSIC_PKG,
                         Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
                 mCls = Class.forName(MANAGER_CLASS, true, musicCtx.getClassLoader());
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+            }
         }
 
         if (mCls == null) {
@@ -354,7 +496,8 @@ public final class QingganAudioPolicyBridge {
                 Context radioCtx = appContext.createPackageContext(OEM_RADIO_PKG,
                         Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
                 mCls = Class.forName(MANAGER_CLASS, true, radioCtx.getClassLoader());
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+            }
         }
 
         if (mCls == null) {
@@ -367,7 +510,7 @@ public final class QingganAudioPolicyBridge {
         policyListenerClass = Class.forName(POLICY_LISTENER_CLASS, true, loader);
     }
 
-    private void createInitListenerProxyLocked() {
+    private void createInitListenerProxy() {
         if (initListenerProxy != null) return;
         initListenerProxy = Proxy.newProxyInstance(initListenerClass.getClassLoader(), new Class<?>[]{initListenerClass},
                 new InvocationHandler() {
@@ -375,24 +518,28 @@ public final class QingganAudioPolicyBridge {
                     public Object invoke(Object proxy, Method method, Object[] args) {
                         if ("onResult".equals(method.getName())) {
                             boolean res = args != null && args.length > 0 && Boolean.TRUE.equals(args[0]);
-                            int deferred;
-                            synchronized (lock) {
-                                initialized = res;
-                                initInProgress = false;
-                                deferred = pendingStream;
-                                if (res) pendingStream = -1;
-                            }
-                            Log.i(TAG, "OnInitListener.onResult: " + res);
-                            if (res && deferred == STREAM_RADIO) {
-                                routeToRadio();
-                            }
+                            onInitResult(res);
                         }
                         return defaultValue(method.getReturnType());
                     }
                 });
     }
 
-    private void createPolicyListenerProxyLocked() {
+    /**
+     * Called by the OEM while it holds its own mInitListeners monitor. It must never
+     * acquire a lock that an initialization thread holds across getInstance(), and it
+     * must never call back into AudioPolicyManager. Only record the result here.
+     */
+    private void onInitResult(boolean success) {
+        synchronized (stateLock) {
+            initialized = success;
+            initFailed = !success;
+            stateLock.notifyAll();
+        }
+        Log.i(TAG, "OnInitListener.onResult: " + success);
+    }
+
+    private void createPolicyListenerProxy() {
         if (policyListenerProxy != null) return;
         policyListenerProxy = Proxy.newProxyInstance(policyListenerClass.getClassLoader(), new Class<?>[]{policyListenerClass},
                 new InvocationHandler() {
