@@ -25,7 +25,8 @@
 
   var m = {
     title: '', artist: '', album: '', pos: 0, dur: 0,
-    playing: false, source: savedInitSource, repeatMode: 'OFF', shuffle: false, albumArt: null
+    playing: false, source: savedInitSource, repeatMode: 'OFF', shuffle: false, albumArt: null,
+    btCanSeekTo: false, btCanStepSeek: false
   };
   var el = {};
   var closeTimer = null;
@@ -194,6 +195,16 @@
     return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP';
   }
 
+  function canScrubSeekBar(src) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!m.btCanSeekTo));
+  }
+
+  function canHoldStepSeek(src) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!m.btCanSeekTo || !!m.btCanStepSeek));
+  }
+
   function showsPlaybackProgress(src) {
     return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP' || src === 'BLUETOOTH';
   }
@@ -228,10 +239,19 @@
     var lastTouchAt = 0;
     var HOLD_DELAY_MS = 850;
     var deltaSec = (cmd === 'next') ? 10 : -10;
+    var btHoldActive = false;
 
     function doSeek() {
-      if (!supportsSeekAndModes(m.source)) return;
+      if (!canHoldStepSeek(m.source)) return;
       var b = bridge();
+      if (m.source === 'BLUETOOTH' && b && !m.btCanSeekTo) {
+        if (!btHoldActive && typeof b.sendShineWaveCommand === 'function') {
+          btHoldActive = true;
+          b.sendShineWaveCommand(cmd === 'next' ? 'bt_ff_start' : 'bt_rw_start');
+        }
+        showCardToast(deltaSec > 0 ? (isAr() ? 'تقديم سريع ▶▶' : 'Fast Forward ▶▶') : (isAr() ? '◀◀ ترجيع سريع' : '◀◀ Rewind'));
+        return;
+      }
       if (b && typeof b.seekMediaBy === 'function') {
         b.seekMediaBy(deltaSec);
       } else if (b && typeof b.sendShineWaveCommand === 'function') {
@@ -248,18 +268,25 @@
       isLong = false;
       if (timer) clearTimeout(timer);
       if (repeatTimer) clearInterval(repeatTimer);
-      if (!supportsSeekAndModes(m.source)) return;
+      if (!canHoldStepSeek(m.source)) return;
       timer = setTimeout(function () {
         if (moved) return;
         isLong = true;
         doSeek();
-        repeatTimer = setInterval(doSeek, 450);
+        if (!(m.source === 'BLUETOOTH' && bridge() && !m.btCanSeekTo)) {
+          repeatTimer = setInterval(doSeek, 450);
+        }
       }, HOLD_DELAY_MS);
     }
 
     function cancel() {
       if (timer) { clearTimeout(timer); timer = null; }
       if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+      if (btHoldActive) {
+        btHoldActive = false;
+        var b = bridge();
+        if (b && typeof b.sendShineWaveCommand === 'function') b.sendShineWaveCommand('bt_seek_stop');
+      }
     }
 
     btn.addEventListener('touchstart', function (e) {
@@ -968,7 +995,7 @@
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    if (showProg) {
+    if (canScrubSeekBar(m.source)) {
       ctx.fillStyle = 'rgba(186, 230, 253, 0.26)';
       ctx.beginPath();
       ctx.arc(xp, mid, 10.5, 0, Math.PI * 2);
@@ -1112,10 +1139,10 @@
       var b = bridge();
       if (b && typeof b.seekMediaTo === 'function') b.seekMediaTo(Math.round(m.pos));
     }
-    el.wave.addEventListener('touchstart', function (e) { if (!supportsSeekAndModes(m.source)) return; dragging = true; move(e); }, { passive: false });
+    el.wave.addEventListener('touchstart', function (e) { if (!canScrubSeekBar(m.source)) return; dragging = true; move(e); }, { passive: false });
     el.wave.addEventListener('touchmove', move, { passive: false });
     el.wave.addEventListener('touchend', end);
-    el.wave.addEventListener('mousedown', function (e) { if (!supportsSeekAndModes(m.source)) return; dragging = true; move(e); });
+    el.wave.addEventListener('mousedown', function (e) { if (!canScrubSeekBar(m.source)) return; dragging = true; move(e); });
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', end);
   }
@@ -1177,7 +1204,9 @@
     el.wave.style.visibility = 'visible';
     el.wave.style.cursor = adv ? 'pointer' : 'default';
     el.wave.style.pointerEvents = adv ? 'auto' : 'none';
-    el.wave.title = adv ? (ar ? 'اسحب للتقديم أو التأخير' : 'Drag to Seek') : '';
+    var canScrub = canScrubSeekBar(m.source);
+    el.wave.title = canScrub ? (ar ? 'اسحب للتقديم أو التأخير' : 'Drag to Seek') : '';
+    el.wave.style.cursor = canScrub ? 'pointer' : 'default';
     kick();
   }
 
@@ -1220,6 +1249,8 @@
       if (typeof j.playing === 'boolean') m.playing = j.playing;
       if (j.repeatMode) m.repeatMode = j.repeatMode;
       if (typeof j.shuffle === 'boolean') m.shuffle = j.shuffle;
+      if (typeof j.btCanSeekTo === 'boolean') m.btCanSeekTo = j.btCanSeekTo;
+      if (typeof j.btCanStepSeek === 'boolean') m.btCanStepSeek = j.btCanStepSeek;
       if (!j.albumArtUnchanged) m.albumArt = j.albumArt || null;
       if (!el.root) return;
       setArt(m.albumArt);
@@ -1232,17 +1263,24 @@
 
   window.onSwcSeek = function (dir, deltaMs) {
     try {
-      if (!supportsSeekAndModes(m.source)) return;
-      var stepSec = Math.max(1, Math.round((deltaMs || 10000) / 1000));
+      if (!canHoldStepSeek(m.source)) return;
       var effDur = m.dur > 0 ? m.dur : 225;
-      if (dir === 'forward') {
-        m.pos = Math.min(effDur, (m.pos || 0) + stepSec);
+      var badgeText;
+      if (m.source === 'BLUETOOTH' && bridge() && !m.btCanSeekTo) {
+        badgeText = (dir === 'forward')
+          ? (isAr() ? 'تقديم سريع ▶▶' : 'Fast Forward ▶▶')
+          : (isAr() ? '◀◀ ترجيع سريع' : '◀◀ Rewind');
       } else {
-        m.pos = Math.max(0, (m.pos || 0) - stepSec);
+        var stepSec = Math.max(1, Math.round((deltaMs || 10000) / 1000));
+        if (dir === 'forward') {
+          m.pos = Math.min(effDur, (m.pos || 0) + stepSec);
+        } else {
+          m.pos = Math.max(0, (m.pos || 0) - stepSec);
+        }
+        render();
+        kick();
+        badgeText = (dir === 'forward' ? ('+' + stepSec + 's ▶▶') : ('◀◀ -' + stepSec + 's'));
       }
-      render();
-      kick();
-      var badgeText = (dir === 'forward' ? ('+' + stepSec + 's ▶▶') : ('◀◀ -' + stepSec + 's'));
       showCardToast(badgeText);
       if (typeof window.showShineWaveStudioToast === 'function') {
         var ov = document.getElementById('sw-studio-overlay');
@@ -1250,7 +1288,7 @@
           window.showShineWaveStudioToast(badgeText);
         }
       }
-      if (typeof window.syncShineWaveStudioTime === 'function') {
+      if (typeof window.syncShineWaveStudioTime === 'function' && !(m.source === 'BLUETOOTH' && bridge() && !m.btCanSeekTo)) {
         window.syncShineWaveStudioTime(m.pos, effDur);
       }
     } catch (e) {}

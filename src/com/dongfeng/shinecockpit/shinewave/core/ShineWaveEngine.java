@@ -148,7 +148,11 @@ public final class ShineWaveEngine {
                 stopLongSeek();
                 return;
             }
-            seekBySec(longSeekDir * 10L);
+            if (stateModel.getSource() == AudioSourceType.BLUETOOTH && !stateModel.isBtCanSeekTo()) {
+                avrcpTracker.refresh();
+            } else {
+                seekBySec(longSeekDir * 10L);
+            }
             if (seekUiCallback != null) {
                 seekUiCallback.onSeekTick(longSeekDir);
             }
@@ -379,7 +383,9 @@ public final class ShineWaveEngine {
 
     public boolean supportsAdvancedControls() {
         AudioSourceType s = stateModel.getSource();
-        return s == AudioSourceType.LOCAL_MUSIC || s == AudioSourceType.EXTERNAL_APP;
+        return s == AudioSourceType.LOCAL_MUSIC
+                || s == AudioSourceType.EXTERNAL_APP
+                || (s == AudioSourceType.BLUETOOTH && stateModel.isBtCanStepSeek());
     }
 
     /**
@@ -421,6 +427,15 @@ public final class ShineWaveEngine {
             case "seek_forward":
                 handleTransport(normalizeTransport(cmd));
                 break;
+            case "bt_ff_start":
+                startLongSeek(1);
+                return;
+            case "bt_rw_start":
+                startLongSeek(-1);
+                return;
+            case "bt_seek_stop":
+                stopLongSeek();
+                return;
             case "repeat_cycle": {
                 AudioSourceType src = stateModel.getSource();
                 if (src == AudioSourceType.LOCAL_MUSIC) {
@@ -475,6 +490,7 @@ public final class ShineWaveEngine {
         if (prev == AudioSourceType.LOCAL_MUSIC || prev == AudioSourceType.INTERNET_RADIO) {
             streamPlayer.stopPlayback();
         } else if (prev == AudioSourceType.BLUETOOTH) {
+            stopLongSeek();
             executeBg(new Runnable() {
                 @Override public void run() {
                     if (sourceSwitchEpoch.get() != switchEpoch || stateModel.getSource() == AudioSourceType.BLUETOOTH) return;
@@ -769,14 +785,16 @@ public final class ShineWaveEngine {
                 executeBg(new Runnable() {
                     @Override
                     public void run() {
-                        switch (resolvedBtCmd) {
-                            case "play": qingganBt.play(); break;
-                            case "pause": qingganBt.pause(); break;
-                            case "next": qingganBt.next(); break;
-                            case "previous": qingganBt.previous(); break;
+                        if ("next".equals(resolvedBtCmd) || "previous".equals(resolvedBtCmd)) {
+                            avrcpTracker.dispatchSinglePathSkip(resolvedBtCmd, qingganBt);
+                        } else {
+                            switch (resolvedBtCmd) {
+                                case "play": qingganBt.play(); break;
+                                case "pause": qingganBt.pause(); break;
+                            }
+                            // Keep explicit v3.0.0 play/pause behavior unchanged across all phones
+                            avrcpTracker.sendPassThroughFallback(resolvedBtCmd);
                         }
-                        // Always forward the explicit resolved command (never blind toggle)
-                        avrcpTracker.sendPassThroughFallback(resolvedBtCmd);
                         mainHandler.postDelayed(new Runnable() {
                             @Override public void run() { avrcpTracker.refresh(); }
                         }, 180L);
@@ -832,6 +850,10 @@ public final class ShineWaveEngine {
             mainHandler.postDelayed(new Runnable() {
                 @Override public void run() { syncExternalSession(true); }
             }, 120L);
+        } else if (src == AudioSourceType.BLUETOOTH) {
+            if (stateModel.isBtCanSeekTo()) {
+                avrcpTracker.seekToMs(sec * 1000L);
+            }
         }
     }
 
@@ -844,6 +866,11 @@ public final class ShineWaveEngine {
             mainHandler.postDelayed(new Runnable() {
                 @Override public void run() { syncExternalSession(true); }
             }, 120L);
+        } else if (src == AudioSourceType.BLUETOOTH) {
+            if (stateModel.isBtCanSeekTo()) {
+                long baseMs = avrcpTracker.getSnapshot().positionMs;
+                avrcpTracker.seekToMs(baseMs + deltaSec * 1000L);
+            }
         }
     }
 
@@ -857,7 +884,11 @@ public final class ShineWaveEngine {
         }
         this.longSeekDir = direction;
         this.longSeekStartedAtMs = SystemClock.elapsedRealtime();
-        seekBySec(direction * 10L);
+        if (stateModel.getSource() == AudioSourceType.BLUETOOTH && !stateModel.isBtCanSeekTo()) {
+            avrcpTracker.startFastSeekHold(direction);
+        } else {
+            seekBySec(direction * 10L);
+        }
         if (seekUiCallback != null) {
             seekUiCallback.onSeekTick(direction);
         }
@@ -869,6 +900,7 @@ public final class ShineWaveEngine {
         boolean wasActive = (longSeekDir != 0);
         longSeekDir = 0;
         mainHandler.removeCallbacks(longSeekRunnable);
+        avrcpTracker.stopFastSeekHold();
         if (wasActive && seekUiCallback != null) {
             seekUiCallback.onSeekStopped();
         }
@@ -888,6 +920,7 @@ public final class ShineWaveEngine {
             playing = true;
         }
         stateModel.setBtConnected(connected);
+        stateModel.setBtSeekCapabilities(connected && snap.canSeekTo, connected && snap.canStepSeek);
 
         String title = snap.title;
         String artist = snap.artist;

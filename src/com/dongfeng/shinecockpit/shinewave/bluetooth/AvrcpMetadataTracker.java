@@ -39,11 +39,14 @@ public final class AvrcpMetadataTracker {
 
     private static final int KEY_PLAY = 0x44;
     private static final int KEY_PAUSE = 0x46;
+    private static final int KEY_FAST_FORWARD = 0x48;
+    private static final int KEY_REWIND = 0x49;
     private static final int KEY_FORWARD = 0x4B;
     private static final int KEY_BACKWARD = 0x4C;
     private static final int KEY_STATE_PRESSED = 0;
     private static final int KEY_STATE_RELEASED = 1;
     private static final long POLL_INTERVAL_MS = 1000L;
+    private static final long HOLD_WATCHDOG_MS = 10000L;
 
     public static final class AvrcpSnapshot {
         public final boolean enabled;
@@ -56,9 +59,12 @@ public final class AvrcpMetadataTracker {
         public final boolean playing;
         public final long positionMs;
         public final long durationMs;
+        public final boolean canSeekTo;
+        public final boolean canStepSeek;
 
         public AvrcpSnapshot(boolean enabled, boolean connected, String deviceName, String title, String artist,
-                             String album, Bitmap artwork, boolean playing, long positionMs, long durationMs) {
+                             String album, Bitmap artwork, boolean playing, long positionMs, long durationMs,
+                             boolean canSeekTo, boolean canStepSeek) {
             this.enabled = enabled;
             this.connected = connected;
             this.deviceName = deviceName;
@@ -69,6 +75,8 @@ public final class AvrcpMetadataTracker {
             this.playing = playing;
             this.positionMs = positionMs;
             this.durationMs = durationMs;
+            this.canSeekTo = canSeekTo;
+            this.canStepSeek = canStepSeek;
         }
     }
 
@@ -86,10 +94,19 @@ public final class AvrcpMetadataTracker {
     private boolean pollingActive = false;
     private boolean receiverRegistered = false;
     private Runnable pendingReleaseRunnable = null;
+    private int activeHoldKeyCode = 0;
+    private BluetoothDevice activeHoldDevice = null;
     private long lastRawPosMs = -1L;
     private long lastRawPosAtElapsedMs = 0L;
     private String lastTrackKey = "";
-    private AvrcpSnapshot currentSnapshot = new AvrcpSnapshot(false, false, "", "", "", "", null, false, 0L, 0L);
+    private AvrcpSnapshot currentSnapshot = new AvrcpSnapshot(false, false, "", "", "", "", null, false, 0L, 0L, false, false);
+
+    private final Runnable holdWatchdogRunnable = new Runnable() {
+        @Override
+        public void run() {
+            stopFastSeekHold();
+        }
+    };
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
@@ -154,8 +171,9 @@ public final class AvrcpMetadataTracker {
     public void refresh() {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         if (adapter == null || !adapter.isEnabled()) {
+            stopFastSeekHoldInternal(false);
             activeDevice = null;
-            publish(new AvrcpSnapshot(false, false, "", "", "", "", null, false, 0L, 0L));
+            publish(new AvrcpSnapshot(false, false, "", "", "", "", null, false, 0L, 0L, false, false));
             return;
         }
 
@@ -167,12 +185,14 @@ public final class AvrcpMetadataTracker {
         activeDevice = remote;
 
         if (remote == null) {
-            publish(new AvrcpSnapshot(true, false, "", "", "", "", null, false, 0L, 0L));
+            stopFastSeekHoldInternal(false);
+            publish(new AvrcpSnapshot(true, false, "", "", "", "", null, false, 0L, 0L, false, false));
             return;
         }
 
         MediaMetadata meta = queryMetadata(remote);
         PlaybackState ps = queryPlaybackState(remote);
+        PlaybackState mcPs = null;
         MediaController btMc = getBluetoothMediaController();
         if (btMc != null) {
             try {
@@ -188,7 +208,7 @@ public final class AvrcpMetadataTracker {
                         }
                     }
                 }
-                PlaybackState mcPs = btMc.getPlaybackState();
+                mcPs = btMc.getPlaybackState();
                 if (mcPs != null && (ps == null || mcPs.getLastPositionUpdateTime() > ps.getLastPositionUpdateTime())) {
                     ps = mcPs;
                 }
@@ -252,8 +272,14 @@ public final class AvrcpMetadataTracker {
             posMs = finalDur;
         }
 
+        long actions = (ps != null ? ps.getActions() : 0L) | (mcPs != null ? mcPs.getActions() : 0L);
+        boolean canSeekTo = (finalDur > 0L) && (btMc != null) && ((actions & PlaybackState.ACTION_SEEK_TO) != 0L);
+        boolean canStepSeek = canSeekTo
+                || ((actions & (PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND)) != 0L)
+                || (avrcpController != null && findPassThroughMethod(avrcpController) != null);
+
         publish(new AvrcpSnapshot(true, true, devName, finalTitle, finalArtist, finalAlbum,
-                finalArt, playing, posMs, finalDur));
+                finalArt, playing, posMs, finalDur, canSeekTo, canStepSeek));
     }
 
     public AvrcpSnapshot getSnapshot() {
@@ -274,6 +300,133 @@ public final class AvrcpMetadataTracker {
             }
         } catch (Throwable ignored) {}
         return null;
+    }
+
+    public boolean dispatchSinglePathSkip(String cmd, QingganBtController qingganBt) {
+        stopFastSeekHold();
+        boolean isNext = "next".equals(cmd);
+        boolean isPrev = "previous".equals(cmd);
+        if (!isNext && !isPrev) return false;
+
+        MediaController mc = getBluetoothMediaController();
+        if (mc != null) {
+            try {
+                PlaybackState mcPs = mc.getPlaybackState();
+                long acts = (mcPs != null) ? mcPs.getActions() : 0L;
+                long req = isNext ? PlaybackState.ACTION_SKIP_TO_NEXT : PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+                if (acts == 0L || (acts & req) != 0L) {
+                    MediaController.TransportControls tc = mc.getTransportControls();
+                    if (isNext) tc.skipToNext(); else tc.skipToPrevious();
+                    return true;
+                }
+            } catch (Throwable t) {
+                Log.w("AvrcpMetadataTracker", "Single-path MediaController skip error: " + t.getMessage());
+            }
+        }
+
+        if (qingganBt != null) {
+            if (isNext && qingganBt.next()) return true;
+            if (isPrev && qingganBt.previous()) return true;
+        }
+
+        BluetoothDevice dev = activeDevice != null ? activeDevice : firstConnectedDevice(avrcpController);
+        if (dev != null && avrcpController != null) {
+            sendPassThrough(dev, isNext ? KEY_FORWARD : KEY_BACKWARD, KEY_STATE_PRESSED, 45L);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean seekToMs(long targetMs) {
+        MediaController mc = getBluetoothMediaController();
+        if (mc == null) return false;
+        try {
+            PlaybackState ps = mc.getPlaybackState();
+            if (ps == null || (ps.getActions() & PlaybackState.ACTION_SEEK_TO) == 0L) {
+                return false;
+            }
+            long dur = currentSnapshot.durationMs;
+            long clamped = Math.max(0L, dur > 0L ? Math.min(dur, targetMs) : targetMs);
+            mc.getTransportControls().seekTo(clamped);
+            lastRawPosMs = clamped;
+            lastRawPosAtElapsedMs = SystemClock.elapsedRealtime();
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { refresh(); }
+            }, 150L);
+            return true;
+        } catch (Throwable t) {
+            Log.w("AvrcpMetadataTracker", "Bluetooth seekTo failed: " + t.getMessage());
+            return false;
+        }
+    }
+
+    public boolean startFastSeekHold(final int direction) {
+        if (direction == 0) return false;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(new Runnable() {
+                @Override public void run() { startFastSeekHold(direction); }
+            });
+            return true;
+        }
+        stopFastSeekHoldInternal(false);
+        BluetoothDevice dev = activeDevice != null ? activeDevice : firstConnectedDevice(avrcpController);
+        int code = (direction > 0) ? KEY_FAST_FORWARD : KEY_REWIND;
+        if (dev != null && avrcpController != null && findPassThroughMethod(avrcpController) != null) {
+            if (pendingReleaseRunnable != null) {
+                handler.removeCallbacks(pendingReleaseRunnable);
+                pendingReleaseRunnable = null;
+            }
+            activeHoldKeyCode = code;
+            activeHoldDevice = dev;
+            sendPassThrough(dev, code, KEY_STATE_PRESSED, null);
+            handler.postDelayed(holdWatchdogRunnable, HOLD_WATCHDOG_MS);
+            return true;
+        }
+        MediaController mc = getBluetoothMediaController();
+        if (mc != null) {
+            try {
+                PlaybackState ps = mc.getPlaybackState();
+                long acts = (ps != null) ? ps.getActions() : 0L;
+                if (direction > 0 && (acts & PlaybackState.ACTION_FAST_FORWARD) != 0L) {
+                    mc.getTransportControls().fastForward();
+                    return true;
+                }
+                if (direction < 0 && (acts & PlaybackState.ACTION_REWIND) != 0L) {
+                    mc.getTransportControls().rewind();
+                    return true;
+                }
+            } catch (Throwable t) {
+                Log.w("AvrcpMetadataTracker", "Bluetooth MediaController fastForward/rewind error: " + t.getMessage());
+            }
+        }
+        return false;
+    }
+
+    public void stopFastSeekHold() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(new Runnable() {
+                @Override public void run() { stopFastSeekHoldInternal(true); }
+            });
+            return;
+        }
+        stopFastSeekHoldInternal(true);
+    }
+
+    private void stopFastSeekHoldInternal(boolean scheduleRefresh) {
+        handler.removeCallbacks(holdWatchdogRunnable);
+        if (activeHoldKeyCode == 0) return;
+        int code = activeHoldKeyCode;
+        BluetoothDevice dev = activeHoldDevice;
+        activeHoldKeyCode = 0;
+        activeHoldDevice = null;
+        if (dev != null && avrcpController != null) {
+            sendPassThrough(dev, code, KEY_STATE_RELEASED, null);
+        }
+        if (scheduleRefresh) {
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { refresh(); }
+            }, 150L);
+        }
     }
 
     public void sendPassThroughFallback(String cmd) {
@@ -332,6 +485,8 @@ public final class AvrcpMetadataTracker {
                 lastRawPosAtElapsedMs = SystemClock.elapsedRealtime();
             }
 
+            long effectiveDur = durMs > 0L ? durMs : prev.durationMs;
+            boolean nextCanSeekTo = prev.canSeekTo || (ps != null && effectiveDur > 0L && (ps.getActions() & PlaybackState.ACTION_SEEK_TO) != 0L);
             publish(new AvrcpSnapshot(
                     prev.enabled, true, prev.deviceName,
                     !title.isEmpty() ? title : prev.title,
@@ -339,7 +494,8 @@ public final class AvrcpMetadataTracker {
                     !album.isEmpty() ? album : prev.album,
                     art != null ? art : prev.artwork,
                     playing, posMs,
-                    durMs > 0L ? durMs : prev.durationMs
+                    effectiveDur,
+                    nextCanSeekTo, prev.canStepSeek
             ));
         } catch (Throwable ignored) {}
     }
@@ -475,6 +631,7 @@ public final class AvrcpMetadataTracker {
     }
 
     public void release() {
+        stopFastSeekHoldInternal(false);
         pollingActive = false;
         handler.removeCallbacksAndMessages(null);
         if (receiverRegistered) {

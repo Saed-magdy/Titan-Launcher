@@ -2561,6 +2561,16 @@ body.sw-studio-open #shine-wave-card {
 .swst-dial-station-row > * + * { margin-left: 8px; }
 .rtl-mode .swst-dial-station-row > * + * { margin-left: 0; margin-right: 8px; }
 .swst-bt-eq-bars > * + * { margin-left: 8px; }
+.swst-loc-seek-hit.is-readonly {
+  pointer-events: none;
+  cursor: default;
+}
+.swst-bt-seek-track.is-readonly {
+  opacity: 0.72;
+}
+.swst-bt-seek-track.is-readonly .swst-bt-seek-fill::after {
+  display: none;
+}
 .swst-bt-eq-bars.compact > * + * { margin-left: 5px; }
 .swst-inet-side-filters > * + * { margin-top: 10px; }
 .swst-loc-ctrls-left > * + * { margin-left: 10px; }

@@ -23,6 +23,7 @@
   var radioDialCleanup = null;
   var localSeekCleanup = null;
   var appsSeekCleanup = null;
+  var btSeekCleanup = null;
   var bindTrackBtnLongPress = null;
   var cachedBtInfo = null;
   var cachedBtInfoTs = 0;
@@ -113,6 +114,14 @@
   function escHtml(str) { return window.escapeHtml ? window.escapeHtml(str) : String(str || ''); }
   function supportsSeekAndModes(src) { return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'; }
   function showsPlaybackProgress(src) { return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP' || src === 'BLUETOOTH'; }
+  function canScrubSeekBar(src, card) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!(card && card.btCanSeekTo)));
+  }
+  function canHoldStepSeek(src, card) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!(card && (card.btCanSeekTo || card.btCanStepSeek))));
+  }
 
   /* ---------- Auto Station Logo Fetcher (Radio Browser -> iTunes, localStorage cached) ---------- */
   var LOGO_CACHE_KEY = 'shinewave_station_logos_v1';
@@ -561,12 +570,21 @@
       var lastTouchAt = 0;
       var HOLD_DELAY_MS = 850;
       var deltaSec = isNext ? 10 : -10;
+      var btHoldActive = false;
 
       function doSeek() {
         var m = window.ShineWaveCardState || {};
         var curSrc = activeTab || m.source;
-        if (!supportsSeekAndModes(curSrc)) return;
+        if (!canHoldStepSeek(curSrc, m)) return;
         var b = bridge();
+        if (curSrc === 'BLUETOOTH' && b && !m.btCanSeekTo) {
+          if (!btHoldActive && typeof b.sendShineWaveCommand === 'function') {
+            btHoldActive = true;
+            b.sendShineWaveCommand(isNext ? 'bt_ff_start' : 'bt_rw_start');
+          }
+          showStudioToast(isNext ? (isAr() ? 'تقديم سريع ▶▶' : 'Fast Forward ▶▶') : (isAr() ? '◀◀ ترجيع سريع' : '◀◀ Rewind'));
+          return;
+        }
         if (b && typeof b.seekMediaBy === 'function') {
           b.seekMediaBy(deltaSec);
         } else if (b && typeof b.sendShineWaveCommand === 'function') {
@@ -585,18 +603,25 @@
         if (repeatTimer) clearInterval(repeatTimer);
         var m = window.ShineWaveCardState || {};
         var curSrc = activeTab || m.source;
-        if (!supportsSeekAndModes(curSrc)) return;
+        if (!canHoldStepSeek(curSrc, m)) return;
         timer = setTimeout(function () {
           if (moved) return;
           isLong = true;
           doSeek();
-          repeatTimer = setInterval(doSeek, 450);
+          if (!(curSrc === 'BLUETOOTH' && bridge() && !m.btCanSeekTo)) {
+            repeatTimer = setInterval(doSeek, 450);
+          }
         }, HOLD_DELAY_MS);
       }
 
       function cancel() {
         if (timer) { clearTimeout(timer); timer = null; }
         if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+        if (btHoldActive) {
+          btHoldActive = false;
+          var b = bridge();
+          if (b && typeof b.sendShineWaveCommand === 'function') b.sendShineWaveCommand('bt_seek_stop');
+        }
       }
 
       btn.addEventListener('touchstart', function (e) {
@@ -731,6 +756,10 @@
     if (typeof radioDialCleanup === 'function') { radioDialCleanup(); radioDialCleanup = null; }
     if (typeof localSeekCleanup === 'function') { localSeekCleanup(); localSeekCleanup = null; }
     if (typeof appsSeekCleanup === 'function') { appsSeekCleanup(); appsSeekCleanup = null; }
+    if (typeof btSeekCleanup === 'function') { btSeekCleanup(); btSeekCleanup = null; }
+    if (bridge() && typeof bridge().sendShineWaveCommand === 'function') {
+      bridge().sendShineWaveCommand('bt_seek_stop');
+    }
     document.body.classList.remove('sw-studio-open');
     if (wasActive) {
       overlay.classList.remove('active');
@@ -757,6 +786,17 @@
     var overlay = document.getElementById('sw-studio-overlay');
     if (overlay && overlay.classList.contains('active')) {
       renderPlayerHeader();
+      if (activeTab === 'BLUETOOTH') {
+        var btSeekHit = document.getElementById('swst-bt-seek-track');
+        if (btSeekHit) {
+          var cardState = j || window.ShineWaveCardState || {};
+          var btDur = typeof cardState.duration === 'number' ? cardState.duration : (cardState.dur || 0);
+          var ro = !(canScrubSeekBar('BLUETOOTH', cardState) && btDur > 0);
+          btSeekHit.classList.toggle('is-readonly', ro);
+          var btSeekInner = btSeekHit.querySelector('.swst-bt-seek-track');
+          if (btSeekInner) btSeekInner.classList.toggle('is-readonly', ro);
+        }
+      }
       if (j && j.source === 'EXTERNAL_APP') {
         requestExternalQueueIfEmpty(false);
       }
@@ -1138,6 +1178,10 @@
     if (activeTab !== 'EXTERNAL_APP' && typeof appsSeekCleanup === 'function') {
       appsSeekCleanup();
       appsSeekCleanup = null;
+    }
+    if (activeTab !== 'BLUETOOTH' && typeof btSeekCleanup === 'function') {
+      btSeekCleanup();
+      btSeekCleanup = null;
     }
     if (queueViewOpen && activeTab !== 'LOCAL_MUSIC' && activeTab !== 'EXTERNAL_APP') { renderQueueBody(body); return; }
     switch (activeTab) {
@@ -1675,6 +1719,10 @@
   }
 
   function renderBluetoothBody(body) {
+    if (typeof btSeekCleanup === 'function') {
+      btSeekCleanup();
+      btSeekCleanup = null;
+    }
     var ar = isAr(), ru = isRu();
     var card = window.ShineWaveCardState || {};
     var isPlaying = !!card.playing;
@@ -1695,6 +1743,7 @@
     var posSec = card.pos || 0;
     var durSec = card.dur || 0;
     var seekPct = durSec > 0 ? Math.max(0, Math.min(100, (posSec / durSec) * 100)) : 0;
+    var canBtScrub = canScrubSeekBar('BLUETOOTH', card) && durSec > 0;
 
     var btSvg = '<svg viewBox="0 0 24 24"><path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></svg>';
 
@@ -1731,14 +1780,14 @@
 
         '<div class="swst-bt-seek-row" dir="ltr">' +
           '<span class="swst-time-txt" id="swst-bt-pos">' + fmtTime(posSec) + '</span>' +
-          '<div class="swst-bt-seek-track"><div class="swst-bt-seek-fill" id="swst-bt-seek-fill" style="transform:scaleX(' + (seekPct / 100).toFixed(4) + ');"></div></div>' +
+          '<div class="swst-loc-seek-hit' + (canBtScrub ? '' : ' is-readonly') + '" id="swst-bt-seek-track"><div class="swst-bt-seek-track' + (canBtScrub ? '' : ' is-readonly') + '"><div class="swst-bt-seek-fill" id="swst-bt-seek-fill" style="transform:scaleX(' + (seekPct / 100).toFixed(4) + ');"></div></div></div>' +
           '<span class="swst-time-txt" id="swst-bt-dur">' + (durSec > 0 ? fmtTime(durSec) : '--:--') + '</span>' +
         '</div>' +
 
         '<div class="swst-bt-controls" dir="ltr">' +
-          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-prev" title="' + (ar ? 'السابق' : (ru ? 'Назад' : 'Previous')) + '"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>' +
+          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-prev" title="' + (ar ? 'السابق (اضغط مطولًا للترجيع)' : (ru ? 'Назад (удерж. перемотка)' : 'Prev (hold to rewind)')) + '"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>' +
           '<button type="button" class="swst-ctrl-btn primary swst-bt-play' + (isPlaying ? ' playing' : '') + '" id="swst-bt-play" aria-label="' + (isPlaying ? (ar ? 'إيقاف' : (ru ? 'Пауза' : 'Pause')) : (ar ? 'تشغيل' : (ru ? 'Воспр.' : 'Play'))) + '"><svg viewBox="0 0 24 24"><path id="swst-bt-play-path" d="' + (isPlaying ? 'M6 19h4V5H6v14zm8-14v14h4V5h-4z' : 'M8 5v14l11-7z') + '"/></svg></button>' +
-          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-next" title="' + (ar ? 'التالي' : (ru ? 'Далее' : 'Next')) + '"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>' +
+          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-next" title="' + (ar ? 'التالي (اضغط مطولًا للتقديم)' : (ru ? 'Далее (удерж. перемотка)' : 'Next (hold to seek)')) + '"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>' +
         '</div>' +
       '</div>' +
 
@@ -1748,17 +1797,71 @@
 
     lastBtPanelSig = JSON.stringify(btInfo);
 
+    var btSeekTrack = document.getElementById('swst-bt-seek-track');
+    if (btSeekTrack) {
+      var btScrubbing = false;
+      function calcBtRatio(ev) {
+        var pt = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+        var rect = btSeekTrack.getBoundingClientRect();
+        return Math.max(0, Math.min(1, (pt.clientX - rect.left) / Math.max(1, rect.width)));
+      }
+      function moveBtScrub(ev) {
+        if (!btScrubbing) return;
+        var m = window.ShineWaveCardState || {};
+        var effDur = m.dur > 0 ? m.dur : 225;
+        m.pos = Math.round(calcBtRatio(ev) * effDur);
+        window.syncShineWaveStudioTime(m.pos, effDur);
+        if (window.refreshShineWaveCardUI) window.refreshShineWaveCardUI();
+        if (ev.cancelable) ev.preventDefault();
+      }
+      function endBtScrub() {
+        if (!btScrubbing) return;
+        btScrubbing = false;
+        isUserScrubbing = false;
+        var m = window.ShineWaveCardState || {};
+        if (bridge() && canScrubSeekBar('BLUETOOTH', m)) bridge().seekMediaTo(Math.round(m.pos || 0));
+      }
+      btSeekTrack.addEventListener('touchstart', function (ev) {
+        var m = window.ShineWaveCardState || {};
+        if (!canScrubSeekBar('BLUETOOTH', m) || !(m.dur > 0)) return;
+        btScrubbing = true;
+        isUserScrubbing = true;
+        moveBtScrub(ev);
+      }, { passive: false });
+      btSeekTrack.addEventListener('touchmove', moveBtScrub, { passive: false });
+      btSeekTrack.addEventListener('touchend', endBtScrub);
+      btSeekTrack.addEventListener('mousedown', function (ev) {
+        var m = window.ShineWaveCardState || {};
+        if (!canScrubSeekBar('BLUETOOTH', m) || !(m.dur > 0)) return;
+        btScrubbing = true;
+        isUserScrubbing = true;
+        moveBtScrub(ev);
+      });
+      window.addEventListener('mousemove', moveBtScrub);
+      window.addEventListener('mouseup', endBtScrub);
+      btSeekCleanup = function () {
+        window.removeEventListener('mousemove', moveBtScrub);
+        window.removeEventListener('mouseup', endBtScrub);
+      };
+    }
+
     var btPrev = document.getElementById('swst-bt-prev');
     var btPlay = document.getElementById('swst-bt-play');
     var btNext = document.getElementById('swst-bt-next');
-    if (btPrev) btPrev.addEventListener('click', function () {
-      if (bridge()) bridge().sendShineWaveCommand('previous');
-      else window.simStepShineWaveTrack(-1);
-    });
-    if (btNext) btNext.addEventListener('click', function () {
-      if (bridge()) bridge().sendShineWaveCommand('next');
-      else window.simStepShineWaveTrack(1);
-    });
+    if (btPrev) {
+      if (typeof bindTrackBtnLongPress === 'function') bindTrackBtnLongPress(btPrev, false);
+      else btPrev.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('previous');
+        else if (window.simStepShineWaveTrack) window.simStepShineWaveTrack(-1);
+      });
+    }
+    if (btNext) {
+      if (typeof bindTrackBtnLongPress === 'function') bindTrackBtnLongPress(btNext, true);
+      else btNext.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('next');
+        else if (window.simStepShineWaveTrack) window.simStepShineWaveTrack(1);
+      });
+    }
     if (btPlay) btPlay.addEventListener('click', triggerStudioPlayPause);
 
     bindBluetoothDevicesPanelEvents(document.getElementById('swst-bt-devices-panel'), ar, ru);

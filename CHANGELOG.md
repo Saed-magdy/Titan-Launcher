@@ -1,5 +1,19 @@
 # Titan Cockpit Launcher - Changelog
 
+## Release v3.0.1-dev — 2026-12-07
+
+### العربية (Arabic)
+- **تمرير وتقديم/ترجيع صوتيات البلوتوث (نسخة تجريبية للمراجعة على فرع dev):**
+  - فحص تلقائي لقدرات الهاتف المتصل بالبلوتوث لتشغيل السحب المباشر على شريط التقدم عند دعم الهاتف له، وتحويله لعرض حي دون سحب وهمي عند عدم الدعم.
+  - دعم **الضغط المطوّل على أزرار السابق/التالي وأزرار الدركسيون** للتقديم والترجيع السريع في تبويب البلوتوث والبطاقة المصغّرة عبر أوامر AVRCP القياسية.
+  - توحيد مسار إرسال أمر **المقطع التالي/السابق** في البلوتوث لمنع تداخل الأوامر وتحسين استجابة الهواتف (خصوصًا Samsung) لتبديل المقاطع بدل التقديم بالخطأ.
+
+### English
+- **Bluetooth Seek & Fast-Forward / Rewind (dev test build):**
+  - Dynamically checks connected phone capabilities so progress-bar scrubbing works whenever supported, switching cleanly to a read-only progress bar when unsupported.
+  - Added **long-press Fast-Forward / Rewind** on studio, mini-card, and steering-wheel Prev/Next controls in Bluetooth mode using standard AVRCP hold commands.
+  - Unified Bluetooth **Next / Previous** skip dispatch into a single-path fallback to eliminate command collisions and ensure consistent track skipping across Samsung and Android phones.
+
 ## Release v3.0.0 — 2026-12-07
 
 ### العربية (Arabic)
