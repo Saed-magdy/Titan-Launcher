@@ -18,7 +18,6 @@
                         { id: 'btn-win-toggle', fn: toggleAllWindows },
         { id: 'btn-side-trunk', fn: toggleTrunk },
         { id: 'btn-side-sunroof', fn: openSunroofModal },
-        { id: 'btn-save-settings', fn: saveAllSettings },
         { id: 'tpms-badge', fn: openTpmsModal },
         { id: 'nav-radar-widget', fn: cycleNavRadarDemo }
       ];
@@ -1888,6 +1887,12 @@
 
     function closeSettings(e) {
       if (!e || e.target.id === 'settings-modal') {
+        // Save a change made just before closing right away, instead of
+        // waiting for the auto-save delay.
+        if (titanAutoSaveTimer) {
+          clearTimeout(titanAutoSaveTimer);
+          titanAutoSaveNow();
+        }
         closeCreditsModal();
         /* closed */
       const modal = document.getElementById('settings-modal');

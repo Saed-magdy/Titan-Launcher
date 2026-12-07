@@ -4801,6 +4801,16 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     }
     #settings-modal #btn-save-settings.saved-success #lbl-save-settings { color: #FFFFFF !important; }
     .win11-rail-save .save-toast-msg { }
+    /* Same style as the Settings descriptions. */
+    #settings-modal .win11-autosave-note {
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.35;
+      color: var(--w-text-sub);
+      text-align: center;
+      padding: 8px 4px;
+    }
     /* ===================== e20027/e20028/e20031/e20032 ===================== */
     /* e20027 main titles >= side titles + no overlap */
     #settings-modal .modal-title { font-size: 34px !important; line-height: 1.15 !important; white-space: normal !important; }
