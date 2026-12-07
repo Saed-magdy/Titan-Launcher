@@ -1081,6 +1081,41 @@
     .light-bar-btn:active {
       transform: scale(0.92);
     }
+    /* Short name under each light icon (Hazard, Fog, Low beam, ...), so the
+       similar-looking icons can be told apart at a glance. */
+    #lightbar-dock.light-bar-dock-custom {
+      height: 80px;
+    }
+    #lightbar-dock .light-bar-btn {
+      flex-direction: column;
+      gap: 2px;
+    }
+    #lightbar-dock .light-bar-svg {
+      width: 40px;
+      height: 40px;
+    }
+    /* Same style as the HUD labels (e.g. "OUTSIDE"). */
+    .light-bar-label {
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.1;
+      color: #cbd5e1;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+    }
+    html[lang="ar"] .light-bar-label {
+      font-size: 14px;
+      letter-spacing: 0;
+    }
+    .btn-hazard.active .light-bar-label { color: #fca5a5; }
+    .btn-fog.active .light-bar-label { color: #fdba74; }
+    .btn-dipped.active .light-bar-label,
+    .btn-pos.active .light-bar-label { color: #86efac; }
+    .btn-main.active .light-bar-label { color: #93c5fd; }
     .light-bar-svg {
       width: 44px;
       height: 44px;
