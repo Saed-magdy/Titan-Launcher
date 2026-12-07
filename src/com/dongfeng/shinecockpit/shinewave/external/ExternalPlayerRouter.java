@@ -367,6 +367,7 @@ public final class ExternalPlayerRouter {
 
             String uriStr = trimOrEmpty(meta.getString(MediaMetadata.METADATA_KEY_ART_URI));
             if (uriStr.isEmpty()) uriStr = trimOrEmpty(meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI));
+            if (uriStr.isEmpty()) uriStr = trimOrEmpty(meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI));
             artSig = "ext|" + pkg + "|" + title + "|" + artist + "|" + durMs + "|" + uriStr;
             artDataUrl = artworkCache.getCachedDataUrl(artSig);
 

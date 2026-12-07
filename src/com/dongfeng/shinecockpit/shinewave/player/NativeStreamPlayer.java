@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.dongfeng.shinecockpit.shinewave.core.AudioSourceType;
@@ -96,9 +97,14 @@ public final class NativeStreamPlayer {
     private volatile boolean playWhenPrepared = false;
     private volatile long pendingSeekMs = 0L;
     private volatile boolean ducked = false;
+    private volatile boolean hasAudioFocus = false;
+    /** Last time the user/engine asked to start playback (vendor focus-loss grace window). */
+    private volatile long lastPlayRequestAtMs = 0L;
     private String currentArtSig = "";
     private String currentArtDataUrl = null;
     private int prepareGeneration = 0;
+    private int streamFallbackRetries = 0;
+    private static final int MAX_STREAM_FALLBACK_RETRIES = 3;
 
     private final Runnable progressTicker = new Runnable() {
         @Override
@@ -194,8 +200,11 @@ public final class NativeStreamPlayer {
 
     public synchronized void play() {
         if (queue.isEmpty() || currentIndex < 0 || currentIndex >= queue.size()) {
+            com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("media",
+                    "play skipped: queue=" + queue.size() + " index=" + currentIndex);
             return;
         }
+        lastPlayRequestAtMs = SystemClock.elapsedRealtime();
         playbackAllowed = true;
         if (!requestAudioFocus()) {
             Log.w(TAG, "Audio focus denied");
@@ -219,7 +228,9 @@ public final class NativeStreamPlayer {
                     mediaPlayer.setVolume(1.0f, 1.0f);
                     ducked = false;
                 }
-                mediaPlayer.start();
+                if (!mediaPlayer.isPlaying()) {
+                    mediaPlayer.start();
+                }
                 playWhenPrepared = false;
                 startProgressTicker();
                 notifyStateChanged();
@@ -227,6 +238,13 @@ public final class NativeStreamPlayer {
             } catch (Throwable t) {
                 Log.w(TAG, "play() restart attempt: " + t.getMessage());
             }
+        }
+        // If MediaPlayer is already asynchronously preparing this item, do NOT kill and
+        // recreate it (which causes start/stop overlap when tapping "Resume" right after switching).
+        if (mediaPlayer != null && !prepared) {
+            playWhenPrepared = true;
+            notifyStateChanged();
+            return;
         }
         prepareCurrentItem(true, Math.max(0L, pendingSeekMs));
     }
@@ -416,6 +434,7 @@ public final class NativeStreamPlayer {
         if (item == null || item.uriString.isEmpty()) return;
 
         final int gen = ++prepareGeneration;
+        streamFallbackRetries = 0;
         releaseMediaPlayerOnly();
         prepared = false;
         playWhenPrepared = autoPlay;
@@ -523,6 +542,7 @@ public final class NativeStreamPlayer {
                     synchronized (NativeStreamPlayer.this) {
                         if (gen != prepareGeneration || mediaPlayer != player) return;
                         prepared = true;
+                        streamFallbackRetries = 0;
                         try {
                             player.setLooping(repeatMode == RepeatMode.ONE && !item.isStream);
                             if (!item.isStream && pendingSeekMs > 0L) {
@@ -532,7 +552,10 @@ public final class NativeStreamPlayer {
                                 }
                             }
                             if (playWhenPrepared) {
+                                player.setVolume(1.0f, 1.0f);
+                                ducked = false;
                                 player.start();
+                                playWhenPrepared = false;
                                 startProgressTicker();
                             }
                         } catch (Throwable t) {
@@ -560,6 +583,24 @@ public final class NativeStreamPlayer {
                     synchronized (NativeStreamPlayer.this) {
                         if (gen != prepareGeneration || mediaPlayer != player) return true;
                         prepared = false;
+                        if (item.isStream && playbackAllowed && streamFallbackRetries < MAX_STREAM_FALLBACK_RETRIES) {
+                            streamFallbackRetries++;
+                            final int attempt = streamFallbackRetries;
+                            playWhenPrepared = true;
+                            releaseMediaPlayerOnly();
+                            LocalStreamProxy.getInstance().stopActiveSession();
+                            Log.i(TAG, "Scheduling MediaPlayer stream retry #" + attempt + " for " + sourceUri);
+                            mainHandler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    synchronized (NativeStreamPlayer.this) {
+                                        if (gen != prepareGeneration || !playbackAllowed) return;
+                                        prepareWithMediaPlayer(item, gen, sourceUri, true, 0L);
+                                    }
+                                }
+                            }, 1500L * attempt);
+                            return true;
+                        }
                         playWhenPrepared = false;
                         if (item.isStream) {
                             LocalStreamProxy.getInstance().stopActiveSession();
@@ -591,9 +632,28 @@ public final class NativeStreamPlayer {
         }
     }
 
-    private void handleTrackCompleted(QueueItem finishedItem) {
+    private void handleTrackCompleted(final QueueItem finishedItem) {
         stopProgressTicker();
         if (finishedItem.isStream) {
+            if (playbackAllowed && streamFallbackRetries < MAX_STREAM_FALLBACK_RETRIES) {
+                streamFallbackRetries++;
+                final int gen = prepareGeneration;
+                final int attempt = streamFallbackRetries;
+                playWhenPrepared = true;
+                releaseMediaPlayerOnly();
+                LocalStreamProxy.getInstance().stopActiveSession();
+                Log.i(TAG, "Stream completed early; scheduling retry #" + attempt + " for " + finishedItem.uriString);
+                mainHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        synchronized (NativeStreamPlayer.this) {
+                            if (gen != prepareGeneration || !playbackAllowed) return;
+                            prepareWithMediaPlayer(finishedItem, gen, finishedItem.uriString, true, 0L);
+                        }
+                    }
+                }, 1500L * attempt);
+                return;
+            }
             playWhenPrepared = false;
             notifyStateChanged();
             return;
@@ -718,9 +778,19 @@ public final class NativeStreamPlayer {
     private void handleAudioFocusChange(int focusChange) {
         switch (focusChange) {
             case AudioManager.AUDIOFOCUS_LOSS:
-                pause();
-                break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                hasAudioFocus = false;
+                if (SystemClock.elapsedRealtime() - lastPlayRequestAtMs < 2500L) {
+                    // The factory DSP emits a spurious AUDIOFOCUS_LOSS right after
+                    // routeToMusic(); obeying it pauses the track we just started.
+                    Log.w(TAG, "Ignoring vendor focus loss right after play");
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (playbackAllowed) requestAudioFocus();
+                        }
+                    }, 500L);
+                    break;
+                }
                 pause();
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
@@ -752,7 +822,9 @@ public final class NativeStreamPlayer {
 
     private boolean requestAudioFocus() {
         if (audioManager == null) return true;
+        if (hasAudioFocus) return true;
         try {
+            boolean granted;
             if (Build.VERSION.SDK_INT >= 26) {
                 if (audioFocusRequest == null) {
                     AudioAttributes attrs = new AudioAttributes.Builder()
@@ -765,18 +837,21 @@ public final class NativeStreamPlayer {
                             .setOnAudioFocusChangeListener(focusListener)
                             .build();
                 }
-                return audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                granted = audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             } else {
                 @SuppressWarnings("deprecation")
                 int res = audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-                return res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                granted = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             }
+            if (granted) hasAudioFocus = true;
+            return granted;
         } catch (Throwable t) {
             return true;
         }
     }
 
     private void abandonAudioFocus() {
+        hasAudioFocus = false;
         if (audioManager == null) return;
         try {
             if (Build.VERSION.SDK_INT >= 26 && audioFocusRequest != null) {
@@ -891,6 +966,12 @@ public final class NativeStreamPlayer {
         final MediaPlayer oldMp = mediaPlayer;
         mediaPlayer = null;
         if (oldMp != null) {
+            try {
+                oldMp.setOnPreparedListener(null);
+                oldMp.setOnCompletionListener(null);
+                oldMp.setOnErrorListener(null);
+                oldMp.setVolume(0f, 0f);
+            } catch (Throwable ignored) {}
             Thread reaper = new Thread(new Runnable() {
                 @Override
                 public void run() {

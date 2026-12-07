@@ -717,6 +717,7 @@ var _paintQueued = false;
 
       // Dynamic Seat Upholstery Texture
       updateSeatUpholstery();
+      syncCarDayNightEnv();
 
       idleRenderCountdown = 120;
       requestRender();
@@ -807,7 +808,7 @@ var _paintQueued = false;
       seatMaterials = [];
       trunkMaterial = null;
 
-      // Procedural Studio Reflection EnvMap (256x128) — delivers luxury showroom gloss at ~4x the speed of PBR on Adreno 506
+      // Procedural Studio Reflection EnvMaps (256x128): Night (Normal) & High-Contrast Daylight (Zero extra GPU overhead)
       const envCanvas = document.createElement('canvas');
       envCanvas.width = 256; envCanvas.height = 128;
       const envCtx = envCanvas.getContext('2d');
@@ -823,8 +824,29 @@ var _paintQueued = false;
       envCtx.fillStyle = '#ffffff';
       envCtx.fillRect(16, 14, 96, 16);
       envCtx.fillRect(144, 16, 96, 16);
-      const studioEnvTex = new THREE.CanvasTexture(envCanvas);
-      studioEnvTex.mapping = THREE.EquirectangularReflectionMapping;
+      const studioEnvTexNormal = new THREE.CanvasTexture(envCanvas);
+      studioEnvTexNormal.mapping = THREE.EquirectangularReflectionMapping;
+
+      const dayEnvCanvas = document.createElement('canvas');
+      dayEnvCanvas.width = 256; dayEnvCanvas.height = 128;
+      const dayEnvCtx = dayEnvCanvas.getContext('2d');
+      const dayGrad = dayEnvCtx.createLinearGradient(0, 0, 0, 128);
+      dayGrad.addColorStop(0.00, '#ffffff');
+      dayGrad.addColorStop(0.28, '#f8fafc');
+      dayGrad.addColorStop(0.44, '#e2e8f0');
+      dayGrad.addColorStop(0.48, '#334155');
+      dayGrad.addColorStop(0.52, '#020617');
+      dayGrad.addColorStop(1.00, '#000000');
+      dayEnvCtx.fillStyle = dayGrad;
+      dayEnvCtx.fillRect(0, 0, 256, 128);
+      dayEnvCtx.fillStyle = '#ffffff';
+      dayEnvCtx.fillRect(10, 10, 108, 22);
+      dayEnvCtx.fillRect(138, 12, 108, 22);
+      const studioEnvTexDay = new THREE.CanvasTexture(dayEnvCanvas);
+      studioEnvTexDay.mapping = THREE.EquirectangularReflectionMapping;
+
+      const studioEnvTex = studioEnvTexNormal;
+      window.__titanStudioEnvs = { normal: studioEnvTexNormal, day: studioEnvTexDay, mats: [] };
 
       // Convert GLTF MeshStandardMaterials (preserving exact material sharing across body & doors!) to ultra-fast MeshLambertMaterial
       const lambertByUuid = {};
@@ -888,6 +910,7 @@ var _paintQueued = false;
         reflectivity: 0.14,
         side: THREE.FrontSide
       });
+      if (window.__titanStudioEnvs) window.__titanStudioEnvs.mats.push(sharedAntennaMat);
       const sharedPlateMat = new THREE.MeshBasicMaterial({
         map: plateTexture,
         color: 0xd8e0ea,
@@ -1413,6 +1436,41 @@ var _paintQueued = false;
       }
     }
 
+    let _lastEnvIsDay = null;
+    let _lastEnvPaintHex = '';
+    function syncCarDayNightEnv() {
+      const envs = window.__titanStudioEnvs;
+      if (!envs) return;
+      const anyLightOn = !!(state.lights && (state.lights.dipped || state.lights.main || state.lights.position || state.lights.fog));
+      const isDay = !anyLightOn;
+      const colLower = String(state.carColor || '#ffffff').toLowerCase();
+      const isPureBlack = (colLower === '#0a0a0a' || colLower === '#050505' || colLower === '#000000');
+      const isPearlWhite = (colLower === '#ffffff' || colLower === '#e2e8f0');
+      const isGrey = !isPureBlack && !isPearlWhite;
+      const targetEnv = isDay ? envs.day : envs.normal;
+      const targetPaintRefl = (isDay && isGrey) ? 0.28 : 0.18;
+
+      if (nodes['C65_cheqi'] && nodes['C65_cheqi'].material) {
+        const pm = nodes['C65_cheqi'].material;
+        let changed = false;
+        if (pm.envMap !== targetEnv) { pm.envMap = targetEnv; changed = true; }
+        if (pm.reflectivity !== targetPaintRefl) { pm.reflectivity = targetPaintRefl; changed = true; }
+        if (changed) pm.needsUpdate = true;
+      }
+      if (_lastEnvIsDay !== isDay) {
+        _lastEnvIsDay = isDay;
+        if (nodes['C65_chejia'] && nodes['C65_chejia'].material && nodes['C65_chejia'].material.envMap !== targetEnv) {
+          nodes['C65_chejia'].material.envMap = targetEnv;
+          nodes['C65_chejia'].material.needsUpdate = true;
+        }
+        for (let i = 0; i < envs.mats.length; i++) {
+          const m = envs.mats[i];
+          if (m && m.envMap !== targetEnv) { m.envMap = targetEnv; m.needsUpdate = true; }
+        }
+      }
+      _lastEnvPaintHex = colLower;
+    }
+
     function updateLights() {
       const isLeftFlashing = (state.flashers.left || state.flashers.hazard) && flasherPhase;
       const isRightFlashing = (state.flashers.right || state.flashers.hazard) && flasherPhase;
@@ -1425,6 +1483,7 @@ var _paintQueued = false;
       applyLightState(rightLightMaterials, texR, isLightOn || isRightFlashing);
       applyTrunkState();
       updateHeadlightBeamsVisual();
+      syncCarDayNightEnv();
 
       idleRenderCountdown = 120;
       requestRender();
@@ -1772,11 +1831,19 @@ var _paintQueued = false;
     window.__cockpitPaused = !!window.__cockpitPaused;
     window.__avmOverlayActive = !!window.__avmOverlayActive;
     window.__uiRequested3DFreeze = false;
+    window.__modal3DPaused = false;
     let animLoopScheduled = false;
     let wasIdleStopped = true;
     function applyCar3DFrozen(frozen) {
       const wasFrozen = window.isCar3DFrozen;
       window.isCar3DFrozen = !!frozen;
+      try {
+        const cc = document.getElementById('canvas-container');
+        if (cc) cc.style.pointerEvents = window.isCar3DFrozen ? 'none' : 'auto';
+      } catch (e) {}
+      if (typeof window.setShineWaveCardPaused === 'function') {
+        window.setShineWaveCardPaused(window.isCar3DFrozen);
+      }
       if (!window.isCar3DFrozen) {
         idleRenderCountdown = Math.max(idleRenderCountdown, 36);
         renderRequested = true;
@@ -1816,12 +1883,16 @@ var _paintQueued = false;
       const pagePaused = document.body.classList.contains('journey-pip-active')
           || document.body.classList.contains('widgets-page-active');
       const shouldFreeze = window.__cockpitPaused || window.__avmOverlayActive
-          || window.__uiRequested3DFreeze || pagePaused;
+          || window.__uiRequested3DFreeze || window.__modal3DPaused || pagePaused;
       applyCar3DFrozen(shouldFreeze);
       if (!shouldFreeze && typeof window.resumeShineWaveCardIfActive === 'function') {
         window.resumeShineWaveCardIfActive();
       }
     }
+    window.setModal3DPaused = function(paused) {
+      window.__modal3DPaused = !!paused;
+      syncCar3DPauseState();
+    };
     window.setCar3DFrozen = function(frozen) {
       window.__uiRequested3DFreeze = !!frozen;
       syncCar3DPauseState();
@@ -1835,6 +1906,24 @@ var _paintQueued = false;
       window.__cockpitPaused = !!paused;
       syncCar3DPauseState();
     };
+    window.setReservedBottomCss = function(px) {
+      if (typeof px === 'number' && px > 0) {
+        document.documentElement.style.setProperty('--reserved-bottom', px + 'px');
+      }
+    };
+    window.report3DHitRect = function() {
+      try {
+        var c = document.getElementById('canvas-container');
+        if (!c || !window.AndroidBridge || !window.AndroidBridge.set3DHitRect) return;
+        var r = c.getBoundingClientRect();
+        var vw = window.innerWidth || 1;
+        var vh = window.innerHeight || 1;
+        var hitBottom = Math.min(r.bottom, vh * 0.56);
+        window.AndroidBridge.set3DHitRect(r.left / vw, r.top / vh, r.right / vw, hitBottom / vh);
+      } catch (e) {}
+    };
+    window.addEventListener('resize', function() { window.report3DHitRect(); });
+    setTimeout(function() { window.report3DHitRect(); }, 900);
     window.setCameraOverlayActive = function(active) {
       window.__avmOverlayActive = !!active;
       syncCar3DPauseState();

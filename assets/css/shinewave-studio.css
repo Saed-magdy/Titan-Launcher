@@ -16,9 +16,7 @@
   align-items: center;
   justify-content: flex-start;
   padding: 16px 24px 14px 24px;
-  background: rgba(3, 9, 15, 0.80);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  background: rgba(0, 0, 0, 0.48);
   opacity: 0;
   transition: opacity 0.24s ease;
   font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
@@ -37,26 +35,40 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Top-Left Clear Driver Branding Header with Vertical Comfort Offset Below */
-.swst-top-brand-bar {
-  width: 100%;
-  max-width: 912px;
-  display: flex;
+
+.swst-drag-handle {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  margin-left: -18px;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--w-text-sub, #94a3b8);
+  opacity: 0.28;
+  pointer-events: none;
+  z-index: 5;
+}
+.swst-header-brand {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
-  direction: ltr !important;
-  gap: 12px;
-  padding: 4px 6px;
-  margin-bottom: 10px;
+  justify-content: center;
   flex-shrink: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
   cursor: pointer;
+}
+.swst-header-brand:active .swst-brand-emblem {
+  transform: scale(0.92);
+  opacity: 0.85;
 }
 .swst-brand-emblem {
   width: 40px;
   height: 40px;
   border-radius: 12px;
   background: linear-gradient(135deg, rgba(186, 230, 253, 0.24), rgba(167, 243, 208, 0.22));
-  box-shadow: 0 0 22px rgba(147, 197, 253, 0.30);
+  box-shadow: 0 0 18px rgba(147, 197, 253, 0.30);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,13 +79,7 @@
   height: 22px;
   fill: #bae6fd;
 }
-.swst-brand-title {
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  color: #f8fafc;
-  text-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
-}
+
 
 .swst-panel {
   position: relative;
@@ -89,12 +95,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transform: translateY(14px) scale(0.97);
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #sw-studio-overlay.active .swst-panel {
-  transform: translateY(0) scale(1);
-}
+  }
 .swst-panel.rtl-mode { direction: rtl; }
 .swst-panel.ltr-mode { direction: ltr; }
 
@@ -167,131 +171,7 @@
   box-shadow: 0 0 18px rgba(251, 207, 232, 0.22);
 }
 
-/* Now-Playing Compact Smoked-Glass Bar with Live Pastel Equalizer */
-.swst-player-card {
-  margin: 6px 18px 6px 18px;
-  padding: 14px 18px;
-  border-radius: 24px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(147, 197, 253, 0.06) 100%);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
-}
-.swst-player-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.swst-cover-wrap {
-  position: relative;
-  width: 248px;
-  height: 248px;
-  border-radius: 26px;
-  overflow: hidden;
-  background: radial-gradient(circle, rgba(147, 197, 253, 0.22), rgba(15, 23, 42, 0.9));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 26px rgba(147, 197, 253, 0.22);
-}
-.swst-cover-wrap svg {
-  width: 84px;
-  height: 84px;
-  fill: #bae6fd;
-}
-.swst-cover-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: none;
-}
-.swst-cover-wrap.has-art .swst-cover-img { display: block; }
-.swst-cover-wrap.has-art svg { display: none; }
 
-.swst-mascot-wrap {
-  position: relative;
-  width: 248px;
-  height: 248px;
-  border-radius: 26px;
-  background: radial-gradient(circle, rgba(147, 197, 253, 0.16) 0%, rgba(15, 23, 42, 0.7) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-.swst-mascot-canvas {
-  width: 248px;
-  height: 248px;
-  display: block;
-}
-
-.swst-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 8px;
-  padding: 0 6px;
-}
-.swst-track-title {
-  font-size: 24px;
-  font-weight: 800;
-  line-height: 1.35;
-  color: #f8fafc;
-  text-align: center;
-  width: 100%;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
-}
-.swst-track-artist {
-  font-size: 16.5px;
-  font-weight: 600;
-  color: #bae6fd;
-  text-align: center;
-  width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.swst-eq-bar-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  direction: ltr;
-}
-.swst-wave-wrap {
-  flex: 1;
-  width: 100%;
-  height: 36px;
-  position: relative;
-  cursor: pointer;
-  touch-action: none;
-  display: flex;
-  align-items: center;
-  direction: ltr;
-}
-.swst-wave-canvas {
-  width: 100%;
-  height: 36px;
-  display: block;
-}
 .swst-time-txt {
   font-size: 14.5px;
   font-weight: 700;
@@ -301,31 +181,7 @@
   flex-shrink: 0;
 }
 
-/* Enlarged Driving Transport Controls */
-.swst-controls-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.swst-controls-row.stream-mode {
-  position: relative;
-  justify-content: center;
-}
-.swst-controls-row.stream-mode .swst-ctrls-end {
-  position: absolute;
-  right: 0;
-}
-.swst-panel.rtl-mode .swst-controls-row.stream-mode .swst-ctrls-end {
-  right: auto;
-  left: 0;
-}
-.swst-ctrls-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  direction: ltr;
-}
+
 .swst-ctrl-btn {
   height: 50px;
   min-width: 50px;
@@ -356,7 +212,7 @@
   border-radius: 28px;
   background: linear-gradient(135deg, #bae6fd 0%, #a7f3d0 100%);
   color: #06212c;
-  box-shadow: 0 0 24px rgba(167, 243, 208, 0.44);
+  box-shadow: 0 0 18px rgba(167, 243, 208, 0.44);
 }
 .swst-ctrl-btn.primary svg { width: 28px; height: 28px; }
 .swst-ctrl-btn.shuffle-active {
@@ -377,11 +233,6 @@
 .swst-ctrl-btn.queue-active {
   background: rgba(253, 230, 138, 0.24);
   color: #fde68a;
-}
-.swst-ctrl-btn.mascot-active {
-  background: rgba(125, 211, 252, 0.24);
-  color: #7dd3fc;
-  box-shadow: 0 0 16px rgba(125, 211, 252, 0.32);
 }
 
 /* Scrollable Borderless Body */
@@ -459,7 +310,7 @@
 }
 .swst-row.active {
   background: linear-gradient(135deg, rgba(167, 243, 208, 0.18), rgba(147, 197, 253, 0.16));
-  box-shadow: 0 6px 20px rgba(147, 197, 253, 0.16);
+  box-shadow: 0 6px 18px rgba(147, 197, 253, 0.16);
 }
 .swst-row-icon {
   width: 50px;
@@ -676,7 +527,7 @@
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 0 24px rgba(167, 243, 208, 0.36);
+  box-shadow: 0 0 18px rgba(167, 243, 208, 0.36);
   transition: transform 0.14s, filter 0.2s;
 }
 .swst-r-play-btn svg {
@@ -868,7 +719,7 @@
 .swst-app-card:active { transform: scale(0.95); }
 .swst-app-card.selected {
   background: linear-gradient(155deg, rgba(251, 207, 232, 0.20), rgba(147, 197, 253, 0.18));
-  box-shadow: 0 8px 26px rgba(251, 207, 232, 0.16);
+  box-shadow: 0 8px 18px rgba(251, 207, 232, 0.16);
 }
 .swst-app-icon {
   width: 68px;
@@ -915,3 +766,1811 @@
   color: #cbd5e1;
   padding: 4px 6px;
 }
+
+/* ========================================================================
+   WINDOWS 11 FLUENT 2 MINIMAL STUDIO + FIXED RADIO SUGGESTION RESERVATION
+   ======================================================================== */
+#sw-studio-overlay {
+  background: rgba(0, 0, 0, 0.48) !important;
+}
+
+.swst-brand-emblem {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  box-shadow: none !important;
+}
+.swst-brand-emblem svg {
+  fill: var(--w-accent, #4CC2FF) !important;
+}
+
+.swst-panel {
+  background: var(--w-mica, #202020) !important;
+  border: 1px solid var(--w-border-strong, #464646) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--w-shadow, 0 12px 18px rgba(0, 0, 0, 0.55)) !important;
+  color: var(--w-text, #FFFFFF) !important;
+}
+.swst-header {
+  background: var(--w-footer, #1C1C1C) !important;
+  border-bottom: 1px solid var(--w-border, #383838) !important;
+  padding: 10px 16px !important;
+}
+.swst-tab {
+  background: transparent !important;
+  color: var(--w-text-sub, #C2C8D0) !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+  font-weight: 700 !important;
+}
+.swst-tab.active[data-tab="LOCAL_MUSIC"],
+.swst-tab.active[data-tab="BLUETOOTH"],
+.swst-tab.active[data-tab="CAR_RADIO"],
+.swst-tab.active[data-tab="INTERNET_RADIO"],
+.swst-tab.active[data-tab="EXTERNAL_APP"] {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+  box-shadow: none !important;
+}
+.swst-close,
+.swst-pill-action,
+.swst-subpill,
+.swst-mini-btn {
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+.swst-pill-action.mint,
+.swst-pill-action.lavender,
+.swst-pill-action.peach,
+.swst-pill-action.rose,
+.swst-subpill.active,
+.swst-suggest-apply {
+  background: var(--w-accent, #4CC2FF) !important;
+  color: var(--w-accent-text, #0A0A0A) !important;
+  box-shadow: none !important;
+}
+.swst-row,
+.swst-row.fav-card,
+.swst-app-card {
+  background: var(--w-card, #2B2B2B) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+.swst-row.active,
+.swst-app-card.selected {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  box-shadow: none !important;
+}
+.swst-row-title,
+.swst-app-name,
+.swst-suggest-chip,
+.swst-suggest-chip.ready,
+.swst-suggest-chip.loading {
+  color: var(--w-text, #FFFFFF) !important;
+  text-shadow: none !important;
+}
+.swst-time-txt,
+.swst-row-sub,
+.swst-empty,
+.swst-empty-compact,
+.swst-section-label,
+.swst-suggest-chip.muted {
+  color: var(--w-text-sub, #C2C8D0) !important;
+  text-shadow: none !important;
+}
+.swst-ctrl-btn {
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  box-shadow: none !important;
+}
+.swst-ctrl-btn.primary {
+  background: var(--w-accent, #4CC2FF) !important;
+  color: var(--w-accent-text, #0A0A0A) !important;
+  box-shadow: none !important;
+}
+.swst-ctrl-btn.shuffle-active,
+.swst-ctrl-btn.repeat-all,
+.swst-ctrl-btn.repeat-one,
+.swst-ctrl-btn.queue-active {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+  box-shadow: none !important;
+}
+.swst-search-input {
+  background: var(--w-input-bg, #262626) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  border: 1px solid var(--w-border-strong, #464646) !important;
+  border-bottom: 2px solid var(--w-accent, #4CC2FF) !important;
+  border-radius: 10px !important;
+}
+.swst-search-input::placeholder {
+  color: var(--w-text-sub, #C2C8D0) !important;
+}
+.swst-slider {
+  background: var(--w-ctrl-alt, #383838) !important;
+}
+.swst-slider::-webkit-slider-thumb {
+  background: var(--w-accent, #4CC2FF) !important;
+  box-shadow: none !important;
+}
+
+/* Car Radio, Station Action Icons & Section Readability in Light/Dark Win11 */
+#sw-studio-overlay {
+  padding-top: 46px !important;
+}
+.swst-panel {
+  height: calc(100% - 62px) !important;
+}
+.swst-tuner-hero,
+.swst-radio-transport-card,
+.swst-radio-tune-card,
+.swst-radio-fav-card,
+.swst-radio-all-card {
+  background: var(--w-card, #2B2B2B) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+.swst-freq-num {
+  color: var(--w-text, #FFFFFF) !important;
+  text-shadow: none !important;
+}
+.swst-freq-unit,
+.swst-freq-subname {
+  color: var(--w-accent, #4CC2FF) !important;
+}
+.swst-signal-badge {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+  border-radius: 9px !important;
+}
+.swst-r-nav-btn,
+.swst-tune-btn,
+.swst-tune-btn.step,
+.swst-preset-pill,
+.swst-mini-pill,
+.swst-edit-btn,
+.swst-star-btn {
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+.swst-r-play-btn {
+  background: var(--w-accent, #4CC2FF) !important;
+  color: var(--w-accent-text, #0A0A0A) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+.swst-preset-pill.active,
+.swst-star-btn.fav {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+  box-shadow: none !important;
+}
+.swst-section-head {
+  color: var(--w-text, #FFFFFF) !important;
+}
+.swst-row-icon,
+.swst-row-icon.folder,
+.swst-row-badge {
+  background: var(--w-accent-soft, rgba(96, 205, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+}
+
+
+/* ========================================================================
+   SHINE WAVE STUDIO PRO AUTOMOTIVE REDESIGN (PACKAGES A, B, C, D)
+   Zero-Blur Adreno 506 Perf | Pro Now-Playing Hero | 66/54px Controls | More Rows
+   ======================================================================== */
+#sw-studio-overlay {
+  padding: 14px 20px 14px 20px !important;
+  background: rgba(0, 0, 0, 0.72) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: opacity 0.16s ease !important;
+}
+#sw-studio-overlay .swst-panel {
+  height: 100% !important;
+  max-height: 100% !important;
+  border-radius: 16px !important;
+  box-shadow: 0 12px 18px rgba(0, 0, 0, 0.45) !important;
+  transform: none !important;
+  transition: none !important;
+}
+.swst-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 10px 14px !important;
+}
+.swst-header-brand {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.swst-header-brand .swst-brand-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.swst-time-txt {
+  color: var(--w-text-sub, #C2C8D0) !important;
+  font-variant-numeric: tabular-nums;
+}
+.swst-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #EF4444;
+}
+
+.swst-body {
+  padding: 6px 14px 12px 14px !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+}
+.swst-band-pills-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-wrap: wrap !important;
+  margin-bottom: 6px !important;
+}
+.swst-search-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.swst-search-icon-btn.active {
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+}
+.swst-row {
+  min-height: 58px !important;
+  padding: 8px 12px !important;
+  margin-bottom: 6px !important;
+}
+/* ========================================================================
+   CAR RADIO CIRCULAR ROTARY DIAL TUNER (FIXED 388PX DIAL + SCROLLABLE LISTS)
+   ======================================================================== */
+.swst-body.radio-split-mode {
+  overflow: hidden !important;
+  min-height: 0;
+  gap: 8px !important;
+  padding-bottom: 6px !important;
+}
+.swst-rotary-card {
+  flex-shrink: 0;
+  min-height: 496px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 6px 10px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0;
+}
+.swst-radio-lists-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-radio-lists-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+.swst-rotary-card .swst-radio-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.swst-rotary-card .swst-band-pills {
+  gap: 6px;
+}
+.swst-rotary-card .swst-subpill {
+  height: 40px !important;
+  padding: 0 16px !important;
+  font-size: 15px !important;
+  border-radius: 999px !important;
+}
+.swst-radio-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.swst-r-tool-pill {
+  height: 40px !important;
+  padding: 0 16px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+}
+.swst-rotary-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 2px 0;
+  direction: ltr;
+}
+.swst-dial-step-btn,
+.swst-tune-btn.step.swst-dial-step-btn {
+  width: 74px !important;
+  min-width: 74px !important;
+  height: 74px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  border: 1px solid var(--w-border, #383838) !important;
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  flex-shrink: 0;
+}
+.swst-dial-step-btn:active {
+  transform: scale(0.94);
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16)) !important;
+  color: var(--w-accent, #4CC2FF) !important;
+}
+.swst-rotary-dial {
+  position: relative;
+  width: 388px;
+  height: 388px;
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.swst-rotary-dial.is-dragging {
+  cursor: grabbing;
+}
+.swst-rotary-dial.is-dab {
+  cursor: default;
+}
+.swst-dial-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.swst-dial-tick {
+  stroke: var(--w-text-sub, #C2C8D0);
+  stroke-opacity: 0.34;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.swst-dial-tick.major {
+  stroke: var(--w-text, #FFFFFF);
+  stroke-opacity: 0.65;
+  stroke-width: 1.9;
+}
+.swst-dial-track {
+  fill: none;
+  stroke: var(--w-ctrl-alt, #383838);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+}
+.swst-dial-arc-glow {
+  fill: none;
+  stroke: var(--w-accent, #4CC2FF);
+  stroke-opacity: 0.22;
+  stroke-width: 12.2;
+  stroke-linecap: round;
+}
+.swst-dial-arc {
+  fill: none;
+  stroke: var(--w-accent, #4CC2FF);
+  stroke-width: 5.2;
+  stroke-linecap: round;
+}
+.swst-dial-needle {
+  transform-origin: 120px 120px;
+  transition: transform 0.14s ease-out;
+}
+.swst-rotary-dial.is-dragging .swst-dial-needle {
+  transition: none;
+}
+.swst-dial-pointer {
+  fill: var(--w-accent, #4CC2FF);
+}
+.swst-dial-knob {
+  fill: var(--w-accent-text, #0A0A0A);
+  stroke: var(--w-accent, #4CC2FF);
+  stroke-width: 2.2;
+}
+.swst-dial-center {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 42px 36px 34px 36px;
+  pointer-events: none;
+  text-align: center;
+}
+.swst-rotary-dial .swst-freq-readout {
+  gap: 6px;
+  align-items: baseline;
+}
+.swst-rotary-dial .swst-freq-num {
+  font-size: 46px !important;
+  line-height: 1 !important;
+  letter-spacing: 0.4px !important;
+  font-variant-numeric: tabular-nums;
+  color: var(--w-text, #FFFFFF) !important;
+}
+.swst-rotary-dial .swst-freq-unit {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  color: var(--w-accent, #4CC2FF) !important;
+}
+.swst-dial-station-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 210px;
+}
+.swst-rotary-dial .swst-freq-subname {
+  font-size: 16.5px !important;
+  font-weight: 700 !important;
+  color: #F59E0B !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 166px;
+}
+.swst-rotary-dial .swst-freq-subname.is-unnamed {
+  color: var(--w-text-sub, #C2C8D0) !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.06em;
+  opacity: 0.85;
+}
+.swst-dial-star-btn {
+  pointer-events: auto;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text-sub, #C2C8D0);
+  font-size: 17.5px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.swst-dial-star-btn.fav,
+.swst-dial-star-btn.open {
+  background: rgba(245, 158, 11, 0.22);
+  color: #F59E0B;
+}
+.swst-rotary-dial .swst-signal-badge {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  padding: 5px 12px !important;
+  border-radius: 14px !important;
+  max-width: 178px;
+  white-space: normal;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.swst-dial-minmax {
+  position: absolute;
+  bottom: 26px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--w-text-sub, #C2C8D0);
+  opacity: 0.72;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.swst-dial-minmax.min { left: 50px; }
+.swst-dial-minmax.max { right: 50px; }
+
+.swst-radio-ctrl-bar {
+  position: relative;
+  z-index: 2;
+  margin-top: -26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  direction: ltr;
+  padding-top: 0;
+}
+.swst-r-seek-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text, #FFFFFF);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.swst-r-seek-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.swst-r-seek-btn:active {
+  transform: scale(0.94);
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+}
+.swst-radio-ctrl-bar .swst-r-nav-btn {
+  flex: 0 0 58px !important;
+  width: 58px !important;
+  height: 58px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+}
+.swst-radio-ctrl-bar .swst-r-nav-btn svg {
+  width: 27px !important;
+  height: 27px !important;
+}
+.swst-radio-ctrl-bar .swst-r-play-btn {
+  flex: 0 0 74px !important;
+  min-width: 74px !important;
+  width: 74px !important;
+  height: 74px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+}
+.swst-radio-ctrl-bar .swst-r-play-btn svg {
+  width: 35px !important;
+  height: 35px !important;
+}
+
+.swst-radio-editor-drawer {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-border, #383838);
+}
+.swst-radio-editor-drawer.open {
+  display: flex;
+}
+.swst-radio-editor-drawer .swst-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px !important;
+  padding: 0 12px !important;
+}
+.swst-radio-editor-drawer .swst-pill-action {
+  height: 40px !important;
+  padding: 0 12px !important;
+  font-size: 13.5px !important;
+  flex-shrink: 0;
+}
+.swst-editor-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text-sub, #C2C8D0);
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.swst-dial-sug-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 224px;
+}
+.swst-dial-sug-slot.swst-sug-hidden,
+#swst-r-suggestion-slot.swst-sug-hidden {
+  display: none !important;
+  min-height: 0 !important;
+}
+.swst-dial-sug-pill {
+  pointer-events: auto;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  border: 1px solid var(--w-accent, #4CC2FF) !important;
+  color: var(--w-text, #FFFFFF);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.swst-dial-sug-pill:active {
+  transform: scale(0.95);
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+}
+.swst-dial-sug-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 144px;
+}
+.swst-dial-sug-dot {
+  opacity: 0.6;
+}
+.swst-dial-sug-plus {
+  color: var(--w-accent, #4CC2FF);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+}
+.swst-dial-sug-pill:active .swst-dial-sug-plus {
+  color: inherit;
+}
+.swst-radio-fav-card,
+.swst-radio-all-card {
+  padding: 10px 14px !important;
+  gap: 8px !important;
+  border: 1px solid var(--w-border, #383838);
+}
+.swst-stations-grid {
+  gap: 8px !important;
+}
+.swst-stations-grid .swst-row {
+  margin-bottom: 0 !important;
+}
+/* ========================================================================
+   BLUETOOTH VINTAGE VINYL TURNTABLE & DEVICE MANAGER (496PX SYNCED STAGE)
+   ======================================================================== */
+.swst-body.bt-split-mode {
+  overflow: hidden !important;
+  min-height: 0;
+  gap: 8px !important;
+  padding-bottom: 6px !important;
+}
+.swst-bt-turntable-card {
+  flex-shrink: 0;
+  height: 496px;
+  min-height: 496px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0;
+  padding: 6px 10px 6px 10px;
+  background: transparent;
+}
+.swst-vinyl-assembly {
+  position: relative;
+  width: 364px;
+  height: 282px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  direction: ltr;
+}
+.swst-vinyl-platter {
+  width: 278px;
+  height: 278px;
+  border-radius: 50%;
+  padding: 7px;
+  background: var(--w-card, #2B2B2B);
+  border: 1px solid var(--w-border, #383838);
+  box-shadow: 0 12px 18px rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.swst-vinyl-disc {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #262930 0%, #121418 52%, #0a0b0e 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+@keyframes swstVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.swst-vinyl-grooves {
+  position: absolute;
+  top: 7px; right: 7px; bottom: 7px; left: 7px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle at center, rgba(255, 255, 255, 0.065) 0 1px, transparent 1px 6px);
+  pointer-events: none;
+}
+.swst-vinyl-label {
+  position: relative;
+  width: 154px;
+  height: 154px;
+  border-radius: 50%;
+  background: var(--w-card, #2B2B2B);
+  border: 3px solid var(--w-accent, #4CC2FF);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  animation: none;
+}
+.swst-bt-turntable-card.is-playing .swst-vinyl-label {
+  animation: swstVinylSpin 8s linear infinite;
+}
+.swst-vinyl-label img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+.swst-vinyl-label.has-art img {
+  display: block;
+}
+.swst-vinyl-bt-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+}
+.swst-vinyl-label.has-art .swst-vinyl-bt-badge {
+  display: none;
+}
+.swst-vinyl-bt-badge svg {
+  width: 66px;
+  height: 66px;
+  fill: currentColor;
+}
+.swst-vinyl-spindle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin-top: -6px;
+  margin-left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--w-mica, #181818);
+  border: 2px solid var(--w-text-sub, #C2C8D0);
+  z-index: 3;
+  pointer-events: none;
+}
+.swst-tonearm-wrap {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  width: 118px;
+  height: 234px;
+  transform-origin: 84px 32px;
+  transform: rotate(-24deg);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 4;
+}
+.swst-bt-turntable-card.is-playing .swst-tonearm-wrap {
+  transform: rotate(4deg);
+}
+.swst-tonearm-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.swst-arm-base {
+  fill: var(--w-ctrl-alt, #383838);
+  stroke: var(--w-border-strong, #525252);
+  stroke-width: 2;
+}
+.swst-arm-pivot {
+  fill: #94A3B8;
+}
+.swst-arm-tube {
+  stroke: #CBD5E1;
+  stroke-width: 5.5;
+}
+.swst-arm-headshell {
+  fill: var(--w-card, #2B2B2B);
+  stroke: #94A3B8;
+  stroke-width: 2;
+}
+.swst-arm-led {
+  fill: var(--w-text-sub, #94A3B8);
+}
+.swst-bt-turntable-card.is-playing .swst-arm-led {
+  fill: var(--w-accent, #4CC2FF);
+}
+
+.swst-bt-eq-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  direction: ltr;
+  gap: 8px;
+  height: 36px;
+  padding: 0;
+}
+.swst-bt-eq-bar {
+  width: 7px;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--w-accent, #4CC2FF);
+  transform-origin: bottom;
+  transform: scaleY(0.18);
+  opacity: 0.45;
+  animation: none;
+}
+.swst-bt-turntable-card.is-playing .swst-bt-eq-bar {
+  opacity: 0.95;
+  animation-name: swstEqPulse;
+  animation-timing-function: steps(5, end);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+@keyframes swstEqPulse {
+  0% { transform: scaleY(0.18); }
+  50% { transform: scaleY(0.92); }
+  100% { transform: scaleY(0.32); }
+}
+
+.swst-bt-track-meta {
+  width: 100%;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+}
+.swst-bt-title {
+  width: 100%;
+  font-size: 23px;
+  line-height: 1.36;
+  padding: 2px 4px;
+  font-weight: 800;
+  color: var(--w-text, #FFFFFF);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swst-bt-artist {
+  width: 100%;
+  font-size: 15px;
+  line-height: 1.32;
+  font-weight: 600;
+  color: var(--w-text-sub, #C2C8D0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swst-bt-seek-row {
+  width: 100%;
+  max-width: 620px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  direction: ltr;
+}
+.swst-bt-seek-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--w-ctrl-alt, #383838);
+  overflow: hidden;
+}
+.swst-bt-seek-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--w-accent, #4CC2FF);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: none;
+}
+
+.swst-bt-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  direction: ltr;
+  padding: 0;
+}
+.swst-bt-nav {
+  width: 58px !important;
+  height: 58px !important;
+  min-width: 58px !important;
+  border-radius: 50% !important;
+}
+.swst-bt-nav svg {
+  width: 27px;
+  height: 27px;
+  fill: currentColor;
+}
+.swst-bt-play {
+  width: 74px !important;
+  height: 74px !important;
+  min-width: 74px !important;
+  border-radius: 50% !important;
+}
+.swst-bt-play svg {
+  width: 35px;
+  height: 35px;
+  fill: currentColor;
+}
+
+.swst-bt-devices-panel {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.swst-bt-connected-card {
+  flex-shrink: 0;
+  background: var(--w-card, #2B2B2B);
+  border: 1px solid var(--w-border, #383838);
+  border-radius: 14px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.swst-bt-conn-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text-sub, #C2C8D0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.swst-bt-conn-icon.online {
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+}
+.swst-bt-conn-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.swst-bt-conn-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.swst-bt-conn-name {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--w-text, #FFFFFF);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swst-bt-conn-status {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--w-accent, #4CC2FF);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swst-bt-conn-name,
+.swst-bt-conn-status,
+.swst-bt-dev-row .swst-row-title,
+.swst-bt-dev-row .swst-row-sub {
+  text-align: left;
+}
+[dir="rtl"] .swst-bt-conn-name,
+[dir="rtl"] .swst-bt-conn-status,
+[dir="rtl"] .swst-bt-dev-row .swst-row-title,
+[dir="rtl"] .swst-bt-dev-row .swst-row-sub {
+  text-align: right;
+}
+.swst-bt-battery-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.swst-bt-paired-section {
+  flex: 1 1 0%;
+  min-height: 0;
+  background: var(--w-card, #2B2B2B);
+  border: 1px solid var(--w-border, #383838);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.swst-bt-paired-section.collapsed {
+  flex: 0 0 auto;
+}
+.swst-bt-paired-hdr {
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 4px;
+  background: transparent;
+  border: none;
+  color: var(--w-text, #FFFFFF);
+  font-size: 18px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.swst-bt-paired-hdr:active {
+  opacity: 0.78;
+}
+.swst-bt-paired-chev {
+  font-size: 18px;
+  color: var(--w-text-sub, #C2C8D0);
+}
+.swst-bt-paired-list {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-bt-paired-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+.swst-bt-dev-row {
+  margin-bottom: 0 !important;
+  background: var(--w-ctrl-alt, #383838) !important;
+}
+.swst-bt-dev-row.active {
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16)) !important;
+}
+.swst-bt-dev-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--w-text-sub, #C2C8D0);
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.swst-bt-dev-pill.connected {
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+}
+.swst-bt-activate-cta {
+  flex-shrink: 0;
+  width: 100%;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+  font-size: 17px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.swst-bt-activate-cta:active {
+  opacity: 0.88;
+}
+/* ========================================================================
+   USB & FILES VINYL TURNTABLE + SPLIT FOLDER BROWSER (496PX SYNCED STAGE)
+   ======================================================================== */
+.swst-body.local-split-mode {
+  overflow: hidden !important;
+  min-height: 0;
+  gap: 8px !important;
+  padding-bottom: 6px !important;
+}
+.swst-loc-seek-hit {
+  flex: 1;
+  padding: 8px 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+.swst-loc-controls-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  direction: ltr;
+}
+.swst-loc-ctrls-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-right: 22px;
+}
+.swst-loc-ctrls-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-left: 22px;
+}
+.swst-loc-mode-btn {
+  position: relative;
+  height: 46px;
+  min-width: 46px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text, #FFFFFF);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.swst-loc-mode-btn:active {
+  transform: scale(0.94);
+}
+.swst-loc-mode-btn.shuffle-active,
+.swst-loc-mode-btn.repeat-all,
+.swst-loc-mode-btn.repeat-one,
+.swst-loc-mode-btn.queue-active {
+  background: var(--w-accent, #7CC6FE);
+  color: var(--w-accent-text, #0A0A0A);
+}
+.swst-loc-mode-btn.repeat-one .swst-rep-one-tag {
+  background: var(--w-accent-text, #0A0A0A);
+  color: var(--w-accent, #7CC6FE);
+}
+.swst-rep-one-tag {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+  font-size: 10px;
+  font-weight: 800;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.swst-local-lists-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-local-lists-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+/* ========================================================================
+   INTERNET RADIO CENTRAL LIVE STREAM HUB (496PX SYNCED STAGE, ZERO-BLUR)
+   ======================================================================== */
+.swst-body.inet-split-mode {
+  overflow: hidden !important;
+  min-height: 0;
+  gap: 8px !important;
+  padding-bottom: 6px !important;
+}
+.swst-inet-live-card {
+  height: 496px;
+  min-height: 496px;
+  justify-content: space-between;
+  padding: 6px 10px 6px 10px;
+  gap: 0;
+}
+.swst-inet-hub-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 18px;
+  direction: ltr;
+}
+.swst-inet-side-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.swst-inet-side-filters.left {
+  align-items: flex-end;
+}
+.swst-inet-side-filters.right {
+  align-items: flex-start;
+}
+.swst-inet-qpill {
+  height: 48px;
+  min-width: 148px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text, #FFFFFF);
+  font-size: 16.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.swst-inet-qpill.active {
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+}
+.swst-inet-qpill:active {
+  transform: scale(0.95);
+}
+.swst-inet-ring-wrap {
+  position: relative;
+  width: 204px;
+  height: 204px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.swst-inet-ring-outer {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: 50%;
+  border: 3px solid var(--w-accent, #4CC2FF);
+  opacity: 0.34;
+}
+.swst-inet-live-card.is-playing .swst-inet-ring-outer,
+.swst-apps-stage-card.is-playing .swst-inet-ring-outer {
+  opacity: 0.85;
+}
+.swst-inet-hub-core {
+  position: relative;
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+  background: var(--w-card, #2B2B2B);
+  border: 3px solid var(--w-accent, #4CC2FF);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+.swst-inet-hub-core img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+.swst-inet-hub-core.has-art img {
+  display: block;
+}
+.swst-inet-globe-badge {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+}
+.swst-inet-hub-core.has-art .swst-inet-globe-badge {
+  display: none;
+}
+.swst-inet-globe-badge svg {
+  width: 66px;
+  height: 66px;
+  fill: currentColor;
+}
+.swst-inet-live-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.swst-inet-kbps {
+  color: var(--w-text-sub, #C2C8D0);
+  font-weight: 700;
+}
+.swst-inet-controls-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  direction: ltr;
+}
+.swst-inet-ctrls-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 22px;
+}
+.swst-inet-ctrls-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-left: 22px;
+}
+.swst-inet-fav-btn.fav {
+  background: rgba(245, 158, 11, 0.22);
+  color: #F59E0B;
+}
+.swst-inet-bottom-panel {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.swst-inet-subbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.swst-inet-subbar .swst-subpill {
+  height: 38px !important;
+  padding: 0 16px !important;
+  font-size: 14px !important;
+}
+.swst-inet-lists-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-inet-lists-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+/* Circular Auto-Fetched Station Logos with Monogram Fallback */
+.swst-st-avatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+  border: 1px solid var(--w-border, #383838);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.swst-st-avatar.sm {
+  width: 38px;
+  height: 38px;
+  font-size: 12.5px;
+}
+.swst-st-initials {
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+.swst-st-logo {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: none;
+  background: var(--w-card, #2B2B2B);
+}
+.swst-st-avatar.has-logo .swst-st-logo {
+  display: block;
+}
+.swst-st-avatar.has-logo .swst-st-initials {
+  display: none;
+}
+/* ========================================================================
+   MEDIA APPS ACTIVE HUB & CLEAN 2-COL GRID (496PX SYNCED STAGE, ZERO-BLUR)
+   ======================================================================== */
+.swst-body.apps-split-mode {
+  overflow: hidden !important;
+  min-height: 0;
+  gap: 8px !important;
+  padding-bottom: 6px !important;
+}
+body.sw-studio-open #canvas-container,
+body.sw-studio-open #shine-wave-card {
+  visibility: hidden !important;
+}
+.swst-apps-stage-card {
+  height: 496px;
+  min-height: 496px;
+  justify-content: space-between;
+  padding: 6px 10px 6px 10px;
+  gap: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.swst-apps-stage-card .swst-inet-ring-wrap {
+  width: 248px;
+  height: 248px;
+}
+.swst-apps-stage-card .swst-inet-hub-core {
+  width: 222px;
+  height: 222px;
+  cursor: pointer;
+}
+.swst-apps-stage-card .swst-inet-hub-core:active {
+  transform: scale(0.96);
+}
+.swst-apps-hub-core {
+  background: var(--w-card, #2B2B2B);
+}
+.swst-apps-hub-core .swst-inet-globe-badge svg {
+  width: 86px;
+  height: 86px;
+}
+.swst-apps-album-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: none;
+}
+.swst-apps-hub-core.has-art .swst-apps-album-art {
+  display: block;
+}
+.swst-apps-hub-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.swst-apps-hub-core.has-art .swst-apps-hub-fallback {
+  display: none;
+}
+.swst-apps-hub-img {
+  width: 120px;
+  height: 120px;
+  border-radius: 26px;
+  object-fit: contain;
+  display: block;
+}
+.swst-apps-source-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+  font-size: 13px;
+  font-weight: 800;
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swst-bt-eq-bars.compact {
+  height: 28px;
+  gap: 5px;
+}
+.swst-apps-stage-card.is-playing .swst-bt-eq-bar {
+  opacity: 0.95;
+  animation-name: swstEqPulse;
+  animation-timing-function: steps(5, end);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+.swst-apps-bottom-panel {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.swst-apps-subbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.swst-apps-subbar .swst-section-label {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--w-text, #FFFFFF);
+  opacity: 1;
+}
+.swst-apps-refresh-btn {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px !important;
+  font-size: 14px;
+  font-weight: 700;
+}
+.swst-apps-switch-btn {
+  height: 44px;
+  min-width: 112px;
+  padding: 0 20px;
+  border-radius: 12px !important;
+  background: var(--w-ctrl-alt, #383838) !important;
+  color: var(--w-text, #FFFFFF) !important;
+  border: 1px solid var(--w-border-strong, #525252) !important;
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.swst-apps-switch-btn:active {
+  transform: scale(0.95);
+}
+.swst-apps-lists-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.swst-apps-lists-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+.swst-apps-grid-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.swst-app-tile {
+  position: relative;
+  min-height: 78px;
+  padding: 12px 44px 12px 14px;
+  border-radius: 14px;
+  background: var(--w-card, #2B2B2B);
+  border: 1px solid var(--w-border, #383838) !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.rtl-mode .swst-app-tile {
+  padding: 12px 14px 12px 44px;
+}
+.swst-app-tile:active {
+  transform: scale(0.98);
+}
+.swst-app-tile.selected {
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16)) !important;
+  border: 1.5px solid var(--w-accent, #4CC2FF) !important;
+}
+.swst-app-tile-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.swst-app-tile-icon.fallback {
+  background: var(--w-accent-soft, rgba(76, 194, 255, 0.16));
+  color: var(--w-accent, #4CC2FF);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.swst-app-tile-icon.fallback svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+.swst-app-tile-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.swst-app-tile-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--w-text, #FFFFFF);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swst-app-tile-pkg {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-text-sub, #C2C8D0);
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swst-app-tile-open {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--w-ctrl-alt, #383838);
+  color: var(--w-text-sub, #C2C8D0);
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.rtl-mode .swst-app-tile-open {
+  right: auto;
+  left: 8px;
+}
+.swst-app-tile-open:active {
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+}
+.swst-app-tile-check {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--w-accent, #4CC2FF);
+  color: var(--w-accent-text, #0A0A0A);
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rtl-mode .swst-app-tile-check {
+  right: auto;
+  left: 10px;
+}
+/* ========================================================================
+   ANDROID 8.1 WEBVIEW (CHROME 66) FLEX SPACING & LTR/RTL COMPATIBILITY
+   Replaces flex `gap` (added in Chrome 84) with deterministic sibling margins
+   ======================================================================== */
+.rtl-mode .swst-search-icon-btn {
+  margin-left: 0;
+  margin-right: auto;
+}
+.swst-rotary-stage,
+.swst-radio-ctrl-bar,
+.swst-bt-controls,
+.swst-rotary-card .swst-band-pills,
+.swst-radio-head-tools,
+.swst-dial-center,
+.swst-dial-station-row,
+.swst-bt-eq-bars,
+.swst-bt-eq-bars.compact,
+.swst-inet-side-filters,
+.swst-loc-ctrls-left,
+.swst-radio-lists-scroll,
+.swst-bt-devices-panel,
+.swst-local-lists-scroll,
+.swst-inet-lists-scroll,
+.swst-inet-subbar,
+.swst-apps-subbar,
+.swst-bt-paired-list,
+.swst-bt-paired-section,
+.swst-bt-connected-card,
+.swst-bt-seek-row,
+.swst-bt-track-meta {
+  gap: 0 !important;
+}
+.swst-rotary-stage > * + * { margin-left: 20px; }
+.swst-radio-ctrl-bar > * + *,
+.swst-bt-controls > * + * { margin-left: 28px; }
+.swst-rotary-card .swst-band-pills > * + * { margin-left: 6px; }
+.swst-radio-head-tools > * + *,
+.swst-inet-subbar > * + *,
+.swst-apps-subbar > * + * { margin-left: 8px; }
+.rtl-mode .swst-radio-head-tools > * + *,
+.rtl-mode .swst-inet-subbar > * + *,
+.rtl-mode .swst-apps-subbar > * + * { margin-left: 0; margin-right: 8px; }
+.swst-dial-center > * + * { margin-top: 8px; }
+.swst-dial-station-row > * + * { margin-left: 8px; }
+.rtl-mode .swst-dial-station-row > * + * { margin-left: 0; margin-right: 8px; }
+.swst-bt-eq-bars > * + * { margin-left: 8px; }
+.swst-bt-eq-bars.compact > * + * { margin-left: 5px; }
+.swst-inet-side-filters > * + * { margin-top: 10px; }
+.swst-loc-ctrls-left > * + * { margin-left: 10px; }
+.swst-radio-lists-scroll > * + * { margin-top: 10px; }
+.swst-bt-devices-panel > * + *,
+.swst-local-lists-scroll > * + *,
+.swst-bt-paired-section > * + *,
+.swst-bt-paired-list > * + * { margin-top: 8px; }
+.swst-inet-lists-scroll > * + * { margin-top: 6px; }
+.swst-bt-connected-card > * + * { margin-left: 12px; }
+.rtl-mode .swst-bt-connected-card > * + * { margin-left: 0; margin-right: 12px; }
+.swst-bt-seek-row > * + * { margin-left: 14px; }
+.swst-bt-track-meta > * + * { margin-top: 3px; }

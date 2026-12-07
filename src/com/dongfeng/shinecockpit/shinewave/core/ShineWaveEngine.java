@@ -1,5 +1,6 @@
 package com.dongfeng.shinecockpit.shinewave.core;
 
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -7,6 +8,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.dongfeng.shinecockpit.AppExecutors;
 import com.dongfeng.shinecockpit.shinewave.bluetooth.AvrcpMetadataTracker;
 import com.dongfeng.shinecockpit.shinewave.bluetooth.OnlineCoverArtFetcher;
 import com.dongfeng.shinecockpit.shinewave.bluetooth.QingganBtController;
@@ -31,8 +33,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Central in-process orchestrator for the integrated Shine Wave audio engine.
@@ -63,10 +64,10 @@ public final class ShineWaveEngine {
 
     public static ShineWaveEngine getInstance(Context context) {
         ShineWaveEngine current = instance;
-        if (current == null || current.bgExecutor.isShutdown()) {
+        if (current == null) {
             synchronized (ShineWaveEngine.class) {
                 current = instance;
-                if (current == null || current.bgExecutor.isShutdown()) {
+                if (current == null) {
                     current = new ShineWaveEngine(context.getApplicationContext());
                     instance = current;
                 }
@@ -78,7 +79,6 @@ public final class ShineWaveEngine {
     private final Context appContext;
     private final SharedPreferences prefs;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
     private final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<>();
 
     private final PlaybackStateModel stateModel = new PlaybackStateModel();
@@ -105,12 +105,16 @@ public final class ShineWaveEngine {
     private int longSeekDir = 0;
     private long longSeekStartedAtMs = 0L;
     private SeekUiCallback seekUiCallback = null;
+    private final AtomicLong sourceSwitchEpoch = new AtomicLong(0L);
+    private volatile long btOptimisticPlayUntilMs = 0L;
+    private volatile long btOptimisticPauseUntilMs = 0L;
+    private volatile String currentBtArtSig = "";
+    private String lastEmittedCoreSig = "";
+    private String lastEmittedArtSig = null;
 
     private void executeBg(Runnable task) {
-        if (task != null && !bgExecutor.isShutdown()) {
-            try {
-                bgExecutor.execute(task);
-            } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+        if (task != null) {
+            AppExecutors.get().ioExecutor().execute(task);
         }
     }
 
@@ -202,22 +206,44 @@ public final class ShineWaveEngine {
         });
 
         this.qingganBt = QingganBtController.getInstance(appContext);
-        this.qingganBt.addListener(new QingganBtController.Listener() {
-            @Override
-            public void onVendorBtStateChanged(QingganBtController.BtState bt) {
-                stateModel.setBtConnected(bt.connected);
-                if (stateModel.getSource() == AudioSourceType.BLUETOOTH) {
-                    stateModel.setPlaying(bt.playing);
-                    emitState();
-                }
-            }
-        });
 
         this.avrcpTracker = new AvrcpMetadataTracker(appContext, new AvrcpMetadataTracker.Callback() {
             @Override
             public void onAvrcpStateChanged(AvrcpMetadataTracker.AvrcpSnapshot snap) {
                 if (stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
                 handleBluetoothSnapshot(snap);
+            }
+        });
+
+        // Register the vendor BT listener only after avrcpTracker exists:
+        // addListener() delivers the current state synchronously and the callback reads it.
+        this.qingganBt.addListener(new QingganBtController.Listener() {
+            @Override
+            public void onVendorBtStateChanged(QingganBtController.BtState bt) {
+                stateModel.setBtConnected(bt.connected);
+                if (stateModel.getSource() == AudioSourceType.BLUETOOTH) {
+                    long nowMs = SystemClock.elapsedRealtime();
+                    if (bt.playing) {
+                        if (nowMs < btOptimisticPauseUntilMs && !"play".equals(bt.lastAction)) {
+                            return;
+                        }
+                        btOptimisticPlayUntilMs = 0L;
+                        btOptimisticPauseUntilMs = 0L;
+                        stateModel.setPlaying(true);
+                        emitState();
+                    } else if ("callback:onPlayStateChanged".equals(bt.lastAction)
+                            || "pause".equals(bt.lastAction)
+                            || nowMs >= btOptimisticPlayUntilMs) {
+                        boolean playing = (nowMs < btOptimisticPauseUntilMs)
+                                ? false
+                                : (avrcpTracker != null
+                                    && avrcpTracker.getSnapshot().playing
+                                    && !"callback:onPlayStateChanged".equals(bt.lastAction));
+                        if (!playing) btOptimisticPauseUntilMs = 0L;
+                        stateModel.setPlaying(playing);
+                        emitState();
+                    }
+                }
             }
         });
 
@@ -401,7 +427,7 @@ public final class ShineWaveEngine {
                     streamPlayer.cycleRepeatMode();
                 } else if (src == AudioSourceType.EXTERNAL_APP) {
                     externalRouter.cycleRepeatMode();
-                    updateRepeatShuffleFromExternal();
+                    updateRepeatShuffleFromExternal(true);
                 }
                 break;
             }
@@ -411,20 +437,30 @@ public final class ShineWaveEngine {
                     streamPlayer.toggleShuffle();
                 } else if (src == AudioSourceType.EXTERNAL_APP) {
                     externalRouter.toggleShuffleMode();
-                    updateRepeatShuffleFromExternal();
+                    updateRepeatShuffleFromExternal(true);
                 }
                 break;
             }
         }
     }
 
-    public void selectSource(AudioSourceType target, boolean autoResumeIfApplicable) {
+    public void selectSource(final AudioSourceType target, final boolean autoResumeIfApplicable) {
         if (target == null) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(new Runnable() {
+                @Override public void run() { selectSource(target, autoResumeIfApplicable); }
+            });
+            return;
+        }
+        final long nextEpoch = sourceSwitchEpoch.incrementAndGet();
+        if (target != AudioSourceType.BLUETOOTH) {
+            btOptimisticPlayUntilMs = 0L;
+        }
         AudioSourceType prev = stateModel.getSource();
         com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log(
                 "source", "select source=" + target.getKey() + " prev=" + (prev == null ? "null" : prev.getKey()));
         if (prev != target) {
-            deactivateSource(prev);
+            deactivateSource(prev, nextEpoch);
         }
         stateModel.setSource(target);
         prefs.edit().putString(KEY_SOURCE, target.getKey()).apply();
@@ -432,7 +468,7 @@ public final class ShineWaveEngine {
         emitState();
     }
 
-    private void deactivateSource(AudioSourceType prev) {
+    private void deactivateSource(AudioSourceType prev, final long switchEpoch) {
         avrcpTracker.setActivePolling(false);
         mainHandler.removeCallbacks(externalPollRunnable);
         mainHandler.removeCallbacks(radioSyncRunnable);
@@ -441,6 +477,7 @@ public final class ShineWaveEngine {
         } else if (prev == AudioSourceType.BLUETOOTH) {
             executeBg(new Runnable() {
                 @Override public void run() {
+                    if (sourceSwitchEpoch.get() != switchEpoch || stateModel.getSource() == AudioSourceType.BLUETOOTH) return;
                     qingganBt.pause();
                     avrcpTracker.sendPassThroughFallback("pause");
                 }
@@ -456,13 +493,12 @@ public final class ShineWaveEngine {
     private void activateSourceInternal(AudioSourceType target, boolean autoActivate) {
         switch (target) {
             case LOCAL_MUSIC: {
+                final long myEpoch = sourceSwitchEpoch.get();
                 QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
                 avrcpTracker.setActivePolling(false);
                 mainHandler.removeCallbacks(externalPollRunnable);
                 if (streamPlayer.getQueueSource() != AudioSourceType.LOCAL_MUSIC || streamPlayer.getCurrentItem() == null) {
-                    if (!autoActivate) {
-                        streamPlayer.resumeSavedQueue(AudioSourceType.LOCAL_MUSIC, false);
-                    } else if (!streamPlayer.resumeSavedQueue(AudioSourceType.LOCAL_MUSIC, true)) {
+                    if (!streamPlayer.resumeSavedQueue(AudioSourceType.LOCAL_MUSIC, true)) {
                         stateModel.setTrackInfo("جاري تجهيز ملفات الفلاشة…", "الملفات المحلية", "", 0L, 0L, false);
                         stateModel.clearArtwork();
                         executeBg(new Runnable() {
@@ -472,7 +508,7 @@ public final class ShineWaveEngine {
                                 mainHandler.post(new Runnable() {
                                     @Override
                                     public void run() {
-                                        if (stateModel.getSource() != AudioSourceType.LOCAL_MUSIC) return;
+                                        if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.LOCAL_MUSIC) return;
                                         if (!scanned.isEmpty()) {
                                             streamPlayer.setQueueAndPlay(scanned, 0, AudioSourceType.LOCAL_MUSIC);
                                         } else {
@@ -485,18 +521,33 @@ public final class ShineWaveEngine {
                         });
                     }
                 } else {
-                    if (autoActivate) streamPlayer.play();
+                    streamPlayer.play();
                 }
                 break;
             }
             case BLUETOOTH: {
+                final long myEpoch = sourceSwitchEpoch.get();
                 mainHandler.removeCallbacks(externalPollRunnable);
                 avrcpTracker.setActivePolling(true);
+                stateModel.setRepeatMode(RepeatMode.OFF);
+                stateModel.setShuffleEnabled(false);
+
+                // Push cached BT metadata & optimistic playing state immediately at 0ms
+                AvrcpMetadataTracker.AvrcpSnapshot cachedSnap = avrcpTracker.getSnapshot();
+                QingganBtController.BtState cachedBt = qingganBt.snapshot();
+                boolean btConnected = cachedSnap.connected || cachedBt.connected;
+                if (autoActivate && !callManager.isCallInProgress() && btConnected) {
+                    btOptimisticPlayUntilMs = SystemClock.elapsedRealtime() + 1400L;
+                }
+                handleBluetoothSnapshot(cachedSnap);
+
                 executeBg(new Runnable() {
                     @Override
                     public void run() {
+                        if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
                         // Crucial: Route car hardware audio DSP policy to Bluetooth (streamType 4)
                         QingganAudioPolicyBridge.getInstance(appContext).routeToBluetooth();
+                        if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
 
                         qingganBt.refresh();
                         if (autoActivate && !callManager.isCallInProgress()) {
@@ -505,7 +556,24 @@ public final class ShineWaveEngine {
                             mainHandler.postDelayed(new Runnable() {
                                 @Override
                                 public void run() {
-                                    if (stateModel.getSource() != AudioSourceType.BLUETOOTH
+                                    if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) {
+                                        return;
+                                    }
+                                    avrcpTracker.refresh();
+                                    executeBg(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
+                                            qingganBt.refresh();
+                                        }
+                                    });
+                                }
+                            }, 150L);
+                            mainHandler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (sourceSwitchEpoch.get() != myEpoch
+                                            || stateModel.getSource() != AudioSourceType.BLUETOOTH
                                             || callManager.isCallInProgress()
                                             || stateModel.isPlaying()) {
                                         return;
@@ -513,25 +581,30 @@ public final class ShineWaveEngine {
                                     executeBg(new Runnable() {
                                         @Override
                                         public void run() {
+                                            if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
                                             qingganBt.play();
                                             avrcpTracker.sendPassThroughFallback("play");
                                             mainHandler.postDelayed(new Runnable() {
-                                                @Override public void run() { avrcpTracker.refresh(); }
+                                                @Override public void run() {
+                                                    if (sourceSwitchEpoch.get() == myEpoch && stateModel.getSource() == AudioSourceType.BLUETOOTH) {
+                                                        avrcpTracker.refresh();
+                                                    }
+                                                }
                                             }, 180L);
                                         }
                                     });
                                 }
                             }, 450L);
+                        } else {
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (sourceSwitchEpoch.get() != myEpoch || stateModel.getSource() != AudioSourceType.BLUETOOTH) return;
+                                    avrcpTracker.refresh();
+                                    handleBluetoothSnapshot(avrcpTracker.getSnapshot());
+                                }
+                            });
                         }
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                avrcpTracker.refresh();
-                                stateModel.setRepeatMode(RepeatMode.OFF);
-                                stateModel.setShuffleEnabled(false);
-                                handleBluetoothSnapshot(avrcpTracker.getSnapshot());
-                            }
-                        });
                     }
                 });
                 break;
@@ -637,8 +710,23 @@ public final class ShineWaveEngine {
             return;
         }
         AudioSourceType src = stateModel.getSource();
+        com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog.log("media",
+                "transport cmd=" + cmd + " src=" + (src == null ? "null" : src.getKey())
+                        + " playing=" + stateModel.isPlaying());
         switch (src) {
             case LOCAL_MUSIC:
+                if ("play".equals(cmd) || ("toggle".equals(cmd) && !stateModel.isPlaying())) {
+                    // Re-assert the vendor audio route: the DSP may still be on BT/radio
+                    // even though the engine source is LOCAL_MUSIC.
+                    QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
+                }
+                if (("play".equals(cmd) || "toggle".equals(cmd)) && streamPlayer.getCurrentItem() == null) {
+                    // Queue was lost or never built: re-activate the source so it restores
+                    // the saved queue or rescans the flash drive instead of doing nothing.
+                    activateSourceInternal(AudioSourceType.LOCAL_MUSIC, true);
+                    emitState();
+                    break;
+                }
                 switch (cmd) {
                     case "toggle": streamPlayer.togglePlayPause(); break;
                     case "play": streamPlayer.play(); break;
@@ -651,6 +739,9 @@ public final class ShineWaveEngine {
                 break;
 
             case INTERNET_RADIO:
+                if ("play".equals(cmd) || ("toggle".equals(cmd) && !stateModel.isPlaying())) {
+                    QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
+                }
                 switch (cmd) {
                     case "toggle": streamPlayer.togglePlayPause(); break;
                     case "play": streamPlayer.play(); break;
@@ -661,20 +752,31 @@ public final class ShineWaveEngine {
                 break;
 
             case BLUETOOTH:
+                final String resolvedBtCmd = "toggle".equals(cmd)
+                        ? (stateModel.isPlaying() ? "pause" : "play")
+                        : cmd;
+                if ("pause".equals(resolvedBtCmd)) {
+                    btOptimisticPlayUntilMs = 0L;
+                    btOptimisticPauseUntilMs = SystemClock.elapsedRealtime() + 2500L;
+                    stateModel.setPlaying(false);
+                    emitState();
+                } else if ("play".equals(resolvedBtCmd)) {
+                    btOptimisticPauseUntilMs = 0L;
+                    btOptimisticPlayUntilMs = SystemClock.elapsedRealtime() + 2000L;
+                    stateModel.setPlaying(true);
+                    emitState();
+                }
                 executeBg(new Runnable() {
                     @Override
                     public void run() {
-                        boolean ok = false;
-                        switch (cmd) {
-                            case "toggle": ok = qingganBt.togglePlayPause(); break;
-                            case "play": ok = qingganBt.play(); break;
-                            case "pause": ok = qingganBt.pause(); break;
-                            case "next": ok = qingganBt.next(); break;
-                            case "previous": ok = qingganBt.previous(); break;
+                        switch (resolvedBtCmd) {
+                            case "play": qingganBt.play(); break;
+                            case "pause": qingganBt.pause(); break;
+                            case "next": qingganBt.next(); break;
+                            case "previous": qingganBt.previous(); break;
                         }
-                        // Always send through AVRCP / Bluetooth MediaSession to ensure the phone
-                        // resumes even if local vendor state reported unhandled
-                        avrcpTracker.sendPassThroughFallback(cmd);
+                        // Always forward the explicit resolved command (never blind toggle)
+                        avrcpTracker.sendPassThroughFallback(resolvedBtCmd);
                         mainHandler.postDelayed(new Runnable() {
                             @Override public void run() { avrcpTracker.refresh(); }
                         }, 180L);
@@ -772,10 +874,19 @@ public final class ShineWaveEngine {
         }
     }
 
-    private void handleBluetoothSnapshot(AvrcpMetadataTracker.AvrcpSnapshot snap) {
+    private void handleBluetoothSnapshot(final AvrcpMetadataTracker.AvrcpSnapshot snap) {
         QingganBtController.BtState bt = qingganBt.snapshot();
         boolean connected = snap.connected || bt.connected;
-        boolean playing = bt.available ? bt.playing : snap.playing;
+        boolean playing = snap.playing || (bt.available && bt.playing);
+        long nowMs = SystemClock.elapsedRealtime();
+        if (nowMs < btOptimisticPauseUntilMs) {
+            if (!playing) btOptimisticPauseUntilMs = 0L;
+            else playing = false;
+        } else if (playing) {
+            btOptimisticPlayUntilMs = 0L;
+        } else if (connected && nowMs < btOptimisticPlayUntilMs) {
+            playing = true;
+        }
         stateModel.setBtConnected(connected);
 
         String title = snap.title;
@@ -789,37 +900,54 @@ public final class ShineWaveEngine {
         stateModel.setTrackInfo(title, artist, snap.album, snap.positionMs / 1000L, snap.durationMs / 1000L, playing);
 
         final String sig = "bt|" + snap.title + "|" + snap.artist;
-        if (snap.artwork != null && !snap.artwork.isRecycled()) {
-            String cached = artworkCache.cacheBitmap(sig, snap.artwork);
-            stateModel.setArtwork(sig, cached);
-        } else if (!snap.title.isEmpty()) {
-            String cached = artworkCache.getCachedDataUrl(sig);
-            if (cached != null) {
-                stateModel.setArtwork(sig, cached);
-            } else {
-                if (!sig.equals(stateModel.getArtworkSignature())) {
-                    stateModel.clearArtwork();
-                }
-                onlineCoverFetcher.fetchAsync(sig, snap.title, snap.artist, new OnlineCoverArtFetcher.Callback() {
-                    @Override
-                    public void onCoverArtFetched(String fetchedSig, final String dataUrl) {
+        currentBtArtSig = sig;
+        final String memCached = artworkCache.getCachedDataUrl(sig);
+        if (memCached != null) {
+            stateModel.setArtwork(sig, memCached);
+        } else if (!sig.equals(stateModel.getArtworkSignature())) {
+            stateModel.clearArtwork();
+        }
+
+        // Emit track metadata & playing state immediately (never block UI on bitmap/network artwork)
+        emitState();
+
+        if (memCached == null && snap.artwork != null && !snap.artwork.isRecycled()) {
+            final android.graphics.Bitmap bmp = snap.artwork;
+            executeBg(new Runnable() {
+                @Override
+                public void run() {
+                    final String dataUrl = artworkCache.cacheBitmap(sig, bmp);
+                    if (dataUrl != null) {
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
                                 if (stateModel.getSource() == AudioSourceType.BLUETOOTH
-                                        && fetchedSig.equals("bt|" + stateModel.getTitle() + "|" + stateModel.getArtist())) {
-                                    stateModel.setArtwork(fetchedSig, dataUrl);
+                                        && sig.equals(currentBtArtSig)) {
+                                    stateModel.setArtwork(sig, dataUrl);
                                     emitState();
                                 }
                             }
                         });
                     }
-                });
-            }
-        } else {
-            stateModel.clearArtwork();
+                }
+            });
+        } else if (memCached == null && !snap.title.isEmpty()) {
+            onlineCoverFetcher.fetchAsync(sig, snap.title, snap.artist, new OnlineCoverArtFetcher.Callback() {
+                @Override
+                public void onCoverArtFetched(final String fetchedSig, final String dataUrl) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (stateModel.getSource() == AudioSourceType.BLUETOOTH
+                                    && fetchedSig.equals(currentBtArtSig)) {
+                                stateModel.setArtwork(fetchedSig, dataUrl);
+                                emitState();
+                            }
+                        }
+                    });
+                }
+            });
         }
-        emitState();
     }
 
     public void onSystemMediaSessionUpdated() {
@@ -831,7 +959,7 @@ public final class ShineWaveEngine {
     private void syncExternalSession(boolean forceEmit) {
         ExternalPlayerRouter.SessionSnapshot snap = externalRouter.readSelectedSession();
         if (snap == null) return;
-        String sig = snap.packageName + "|" + snap.title + "|" + snap.artist + "|" + snap.playing + "|" + snap.positionSec + "|" + snap.durationSec;
+        String sig = snap.packageName + "|" + snap.title + "|" + snap.artist + "|" + snap.playing + "|" + snap.positionSec + "|" + snap.durationSec + "|" + (snap.artDataUrl != null ? snap.artSig : "");
         if (!forceEmit && sig.equals(lastExternalSignature)) return;
         lastExternalSignature = sig;
         stateModel.setExternalApp(snap.packageName, snap.label);
@@ -841,11 +969,11 @@ public final class ShineWaveEngine {
         } else {
             stateModel.clearArtwork();
         }
-        updateRepeatShuffleFromExternal();
+        updateRepeatShuffleFromExternal(false);
         emitState();
     }
 
-    private void updateRepeatShuffleFromExternal() {
+    private void updateRepeatShuffleFromExternal(boolean emit) {
         int rMode = externalRouter.getRepeatMode();
         RepeatMode rm = RepeatMode.OFF;
         if (rMode == ExternalPlayerRouter.REPEAT_MODE_ALL) rm = RepeatMode.ALL;
@@ -855,7 +983,7 @@ public final class ShineWaveEngine {
         int sMode = externalRouter.getShuffleMode();
         boolean shuffle = (sMode != ExternalPlayerRouter.SHUFFLE_MODE_NONE);
         stateModel.setShuffleEnabled(shuffle);
-        emitState();
+        if (emit) emitState();
     }
 
     // ==================== STUDIO DATA / ACTIONS API ====================
@@ -865,9 +993,12 @@ public final class ShineWaveEngine {
     }
 
     public void playLocalTrack(final String folderPath, final String query, final String trackId) {
+        final long myEpoch = sourceSwitchEpoch.incrementAndGet();
+        btOptimisticPlayUntilMs = 0L;
         executeBg(new Runnable() {
             @Override
             public void run() {
+                if (sourceSwitchEpoch.get() != myEpoch) return;
                 final List<NativeStreamPlayer.QueueItem> queue = localScanner.buildQueue(folderPath, query);
                 int idx = 0;
                 for (int i = 0; i < queue.size(); i++) {
@@ -880,10 +1011,10 @@ public final class ShineWaveEngine {
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (queue.isEmpty()) return;
+                        if (sourceSwitchEpoch.get() != myEpoch || queue.isEmpty()) return;
                         AudioSourceType prev = stateModel.getSource();
                         if (prev != AudioSourceType.LOCAL_MUSIC) {
-                            deactivateSource(prev);
+                            deactivateSource(prev, myEpoch);
                         }
                         QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
                         stateModel.setSource(AudioSourceType.LOCAL_MUSIC);
@@ -895,11 +1026,18 @@ public final class ShineWaveEngine {
         });
     }
 
-    public void playQueueIndex(int index) {
+    public void playQueueIndex(final int index) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(new Runnable() {
+                @Override public void run() { playQueueIndex(index); }
+            });
+            return;
+        }
         AudioSourceType src = stateModel.getSource();
         if (src == AudioSourceType.LOCAL_MUSIC) {
             List<NativeStreamPlayer.QueueItem> q = streamPlayer.getQueueSnapshot();
             if (index >= 0 && index < q.size()) {
+                QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
                 streamPlayer.setQueueAndPlay(q, index, AudioSourceType.LOCAL_MUSIC);
             }
         } else if (src == AudioSourceType.EXTERNAL_APP) {
@@ -1310,9 +1448,10 @@ public final class ShineWaveEngine {
 
     public void playInternetStation(String uuid, String name, String url, String country) {
         if (url == null || url.trim().isEmpty()) return;
+        final long myEpoch = sourceSwitchEpoch.incrementAndGet();
         AudioSourceType prev = stateModel.getSource();
         if (prev != AudioSourceType.INTERNET_RADIO) {
-            deactivateSource(prev);
+            deactivateSource(prev, myEpoch);
         }
         QingganAudioPolicyBridge.getInstance(appContext).routeToMusic();
         RadioBrowserClient.Station station = new RadioBrowserClient.Station(uuid, name, url, country);
@@ -1387,8 +1526,19 @@ public final class ShineWaveEngine {
         return cmd;
     }
 
-    private void emitState() {
-        final JSONObject payload = getCurrentStateJson();
+    private synchronized void emitState() {
+        if (stateModel.getSource() == AudioSourceType.LOCAL_MUSIC) {
+            stateModel.setPositionSec(streamPlayer.getCurrentPositionMs() / 1000L);
+        }
+        String coreSig = stateModel.buildCoreStateSignature();
+        String artSig = stateModel.getArtworkSignature();
+        if (coreSig.equals(lastEmittedCoreSig) && artSig.equals(lastEmittedArtSig)) {
+            return;
+        }
+        boolean includeArt = (lastEmittedArtSig == null) || !artSig.equals(lastEmittedArtSig);
+        lastEmittedCoreSig = coreSig;
+        lastEmittedArtSig = artSig;
+        final JSONObject payload = stateModel.toJson(includeArt);
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
@@ -1424,6 +1574,21 @@ public final class ShineWaveEngine {
         });
     }
 
+    public boolean isCallInProgress() {
+        return callManager != null && callManager.isCallInProgress();
+    }
+
+    public void onTrimMemory(int level) {
+        if (artworkCache == null) return;
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            artworkCache.clearMemoryCache();
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+                || level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            artworkCache.trimToHalf();
+        }
+    }
+
     public void release() {
         synchronized (ShineWaveEngine.class) {
             if (instance == this) {
@@ -1438,6 +1603,5 @@ public final class ShineWaveEngine {
         dabController.disconnect();
         onlineCoverFetcher.shutdown();
         LocalStreamProxy.getInstance().shutdown();
-        bgExecutor.shutdownNow();
     }
 }

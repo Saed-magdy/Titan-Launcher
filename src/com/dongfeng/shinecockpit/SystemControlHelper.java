@@ -20,6 +20,7 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.util.Log;
@@ -30,6 +31,9 @@ import org.json.JSONObject;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Handles system connectivity status/toggles (Wi-Fi, Bluetooth, Cellular),
@@ -37,6 +41,71 @@ import java.util.Set;
  */
 public final class SystemControlHelper {
     private static final String TAG = "TitanSystemCtrl";
+    private static final int PROFILE_A2DP_SINK = 11;
+    private static final int PROFILE_HEADSET_CLIENT = 16;
+    private static volatile BluetoothProfile sA2dpSinkProxy = null;
+    private static volatile BluetoothProfile sHeadsetClientProxy = null;
+    private static final AtomicBoolean sBtProxiesInit = new AtomicBoolean(false);
+    private static final CountDownLatch sA2dpProxyLatch = new CountDownLatch(1);
+
+    private static void ensureBtProfileProxies(Context context, BluetoothAdapter bta) {
+        if (context == null || bta == null) return;
+        final Context appCtx = context.getApplicationContext();
+        if (sBtProxiesInit.compareAndSet(false, true)) {
+            try {
+                bta.getProfileProxy(appCtx, new BluetoothProfile.ServiceListener() {
+                    @Override
+                    public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                        sA2dpSinkProxy = proxy;
+                        sA2dpProxyLatch.countDown();
+                    }
+
+                    @Override
+                    public void onServiceDisconnected(int profile) {
+                        sA2dpSinkProxy = null;
+                    }
+                }, PROFILE_A2DP_SINK);
+            } catch (Throwable t) {
+                sA2dpProxyLatch.countDown();
+            }
+            try {
+                bta.getProfileProxy(appCtx, new BluetoothProfile.ServiceListener() {
+                    @Override
+                    public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                        sHeadsetClientProxy = proxy;
+                    }
+
+                    @Override
+                    public void onServiceDisconnected(int profile) {
+                        sHeadsetClientProxy = null;
+                    }
+                }, PROFILE_HEADSET_CLIENT);
+            } catch (Throwable ignored) {}
+        }
+        if (sA2dpSinkProxy == null && Looper.myLooper() != Looper.getMainLooper()) {
+            try {
+                sA2dpProxyLatch.await(150L, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static Set<String> collectProfileAddresses(BluetoothProfile proxy) {
+        Set<String> addrs = new HashSet<String>();
+        if (proxy == null) return addrs;
+        try {
+            List<BluetoothDevice> devs = proxy.getConnectedDevices();
+            if (devs != null) {
+                for (BluetoothDevice d : devs) {
+                    if (d != null && d.getAddress() != null && !d.getAddress().isEmpty()) {
+                        addrs.add(d.getAddress());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return addrs;
+    }
 
     private SystemControlHelper() {}
 
@@ -110,6 +179,183 @@ public final class SystemControlHelper {
             } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    public static String getBluetoothDetailsJson(Context context) {
+        JSONObject res = new JSONObject();
+        try {
+            BluetoothAdapter bta = BluetoothAdapter.getDefaultAdapter();
+            boolean enabled = (bta != null && bta.isEnabled());
+            boolean connected = isBluetoothConnected(context);
+            res.put("enabled", enabled);
+            res.put("connected", connected);
+
+            java.util.List<JSONObject> connectedList = new java.util.ArrayList<JSONObject>();
+            java.util.List<JSONObject> otherList = new java.util.ArrayList<JSONObject>();
+            JSONObject connectedObj = null;
+            if (bta != null && enabled) {
+                ensureBtProfileProxies(context, bta);
+                Set<String> a2dpAddrs = collectProfileAddresses(sA2dpSinkProxy);
+                Set<String> hfpAddrs = collectProfileAddresses(sHeadsetClientProxy);
+                boolean hasProfileProxy = (sA2dpSinkProxy != null || sHeadsetClientProxy != null);
+                Set<BluetoothDevice> paired = bta.getBondedDevices();
+                if (paired != null) {
+                    java.lang.reflect.Method isConnMethod = null;
+                    java.lang.reflect.Method batMethod = null;
+                    if (!hasProfileProxy) {
+                        try { isConnMethod = BluetoothDevice.class.getMethod("isConnected"); } catch (Throwable ignored) {}
+                    }
+                    try { batMethod = BluetoothDevice.class.getMethod("getBatteryLevel"); } catch (Throwable ignored) {}
+                    for (BluetoothDevice dev : paired) {
+                        if (dev == null) continue;
+                        String addr = dev.getAddress() != null ? dev.getAddress() : "";
+                        boolean isA2dp = !addr.isEmpty() && a2dpAddrs.contains(addr);
+                        boolean isHfp = !addr.isEmpty() && hfpAddrs.contains(addr);
+                        boolean devConn = false;
+                        if (hasProfileProxy) {
+                            devConn = (isA2dp || isHfp);
+                        } else {
+                            try {
+                                if (isConnMethod != null) devConn = Boolean.TRUE.equals(isConnMethod.invoke(dev));
+                            } catch (Throwable ignored) {}
+                        }
+                        int battery = -1;
+                        try {
+                            if (batMethod != null) {
+                                Object bVal = batMethod.invoke(dev);
+                                if (bVal instanceof Integer) battery = (Integer) bVal;
+                            }
+                        } catch (Throwable ignored) {}
+                        String devName = dev.getName();
+                        if (devName == null || devName.trim().isEmpty()) devName = addr;
+                        JSONObject item = new JSONObject();
+                        item.put("name", devName != null ? devName : "Bluetooth Device");
+                        item.put("address", addr);
+                        item.put("connected", devConn);
+                        item.put("battery", battery);
+                        if (devConn) {
+                            if (isA2dp) {
+                                connectedList.add(0, item);
+                                connectedObj = item;
+                            } else {
+                                connectedList.add(item);
+                                if (connectedObj == null) connectedObj = item;
+                            }
+                        } else {
+                            otherList.add(item);
+                        }
+                    }
+                }
+            }
+            JSONArray pairedArr = new JSONArray();
+            for (JSONObject item : connectedList) pairedArr.put(item);
+            for (JSONObject item : otherList) pairedArr.put(item);
+            if (connectedObj != null) {
+                connected = true;
+                res.put("connected", true);
+                res.put("connectedDevice", connectedObj);
+            }
+            res.put("pairedDevices", pairedArr);
+        } catch (Throwable e) {
+            Log.e(TAG, "Error in getBluetoothDetailsJson", e);
+        }
+        return res.toString();
+    }
+
+    public static boolean connectBluetoothDevice(Context context, final String address) {
+        try {
+            final BluetoothAdapter bta = BluetoothAdapter.getDefaultAdapter();
+            if (bta == null || context == null) {
+                if (context != null) openConnectivitySettings(context, "bluetooth");
+                return false;
+            }
+            if (!bta.isEnabled()) {
+                try { bta.enable(); } catch (Throwable ignored) {}
+            }
+
+            BluetoothDevice matched = null;
+            try {
+                Set<BluetoothDevice> bonded = bta.getBondedDevices();
+                if (bonded != null && address != null) {
+                    for (BluetoothDevice d : bonded) {
+                        if (d == null) continue;
+                        if (address.equalsIgnoreCase(d.getAddress()) || address.equalsIgnoreCase(d.getName())) {
+                            matched = d;
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            if (matched == null && address != null && BluetoothAdapter.checkBluetoothAddress(address)) {
+                try { matched = bta.getRemoteDevice(address); } catch (Throwable ignored) {}
+            }
+            if (matched == null) {
+                openConnectivitySettings(context, "bluetooth");
+                return false;
+            }
+
+            final BluetoothDevice targetDevice = matched;
+            final Context appCtx = context.getApplicationContext();
+            boolean anyProxy = false;
+            int[] profiles = new int[] { 11, 16 }; // A2DP_SINK (11), HEADSET_CLIENT / HFP (16)
+            for (final int profileId : profiles) {
+                try {
+                    boolean ok = bta.getProfileProxy(appCtx, new BluetoothProfile.ServiceListener() {
+                        @Override
+                        public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                            if (proxy != null) {
+                                try {
+                                    java.lang.reflect.Method connectMethod =
+                                            proxy.getClass().getMethod("connect", BluetoothDevice.class);
+                                    connectMethod.invoke(proxy, targetDevice);
+                                } catch (Throwable err) {
+                                    Log.w(TAG, "Profile " + profile + " connect failed: " + err.getMessage());
+                                } finally {
+                                    try { bta.closeProfileProxy(profile, proxy); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }
+
+                        @Override
+                        public void onServiceDisconnected(int profile) {}
+                    }, profileId);
+                    if (ok && profileId == 11) anyProxy = true;
+                } catch (Throwable ignored) {}
+            }
+            if (!anyProxy) {
+                try {
+                    boolean okA2dp = bta.getProfileProxy(appCtx, new BluetoothProfile.ServiceListener() {
+                        @Override
+                        public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                            if (proxy != null) {
+                                try {
+                                    java.lang.reflect.Method connectMethod =
+                                            proxy.getClass().getMethod("connect", BluetoothDevice.class);
+                                    connectMethod.invoke(proxy, targetDevice);
+                                } catch (Throwable err) {
+                                    Log.w(TAG, "Fallback A2DP connect failed: " + err.getMessage());
+                                } finally {
+                                    try { bta.closeProfileProxy(profile, proxy); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }
+
+                        @Override
+                        public void onServiceDisconnected(int profile) {}
+                    }, BluetoothProfile.A2DP);
+                    if (okA2dp) anyProxy = true;
+                } catch (Throwable ignored) {}
+            }
+            if (!anyProxy) {
+                openConnectivitySettings(context, "bluetooth");
+                return false;
+            }
+            return true;
+        } catch (Throwable e) {
+            Log.e(TAG, "Error in connectBluetoothDevice", e);
+            try { openConnectivitySettings(context, "bluetooth"); } catch (Throwable ignored) {}
+            return false;
+        }
     }
 
     public static void openConnectivitySettings(Context context, String type) {

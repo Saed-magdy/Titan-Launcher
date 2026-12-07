@@ -7,24 +7,13 @@ package com.dongfeng.shinecockpit;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.provider.Settings;
-import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -34,6 +23,10 @@ import java.util.List;
 public final class AppRepository {
     private static final String TAG = "TitanAppRepo";
     private volatile String mCachedAppsJson = null;
+
+    public void clearCache() {
+        mCachedAppsJson = null;
+    }
 
     public boolean launchApp(Context context, String keyOrPkg, Runnable openCamera360Action) {
         if (keyOrPkg == null || keyOrPkg.isEmpty()) return false;
@@ -147,49 +140,30 @@ public final class AppRepository {
         if (mCachedAppsJson != null && !mCachedAppsJson.isEmpty()) {
             return mCachedAppsJson;
         }
+        if (context == null) return "[]";
         JSONArray arr = new JSONArray();
         try {
-            final PackageManager pm = context.getPackageManager();
-            Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
-            mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> list = pm.queryIntentActivities(mainIntent, 0);
-            if (list != null) {
-                Collections.sort(list, new Comparator<ResolveInfo>() {
-                    @Override
-                    public int compare(ResolveInfo a, ResolveInfo b) {
-                        String la = a.loadLabel(pm) != null ? a.loadLabel(pm).toString() : "";
-                        String lb = b.loadLabel(pm) != null ? b.loadLabel(pm).toString() : "";
-                        return la.compareToIgnoreCase(lb);
-                    }
-                });
-                String myPkg = context.getPackageName();
-                for (ResolveInfo ri : list) {
-                    if (ri.activityInfo == null) continue;
-                    String pkg = ri.activityInfo.packageName;
-                    if (pkg == null || pkg.equals(myPkg)) continue;
-                    if ("org.codeaurora.snapcam".equalsIgnoreCase(pkg)
-                            || "com.android.camera".equalsIgnoreCase(pkg)
-                            || "com.android.camera2".equalsIgnoreCase(pkg)) {
-                        continue;
-                    }
-                    CharSequence labelCs = ri.loadLabel(pm);
-                    String label = labelCs != null ? labelCs.toString() : pkg;
-                    JSONObject obj = new JSONObject();
-                    obj.put("name", label);
-                    obj.put("pkg", pkg);
-                    boolean isSystem = false;
-                    if (ri.activityInfo.applicationInfo != null) {
-                        int flags = ri.activityInfo.applicationInfo.flags;
-                        isSystem = ((flags & ApplicationInfo.FLAG_SYSTEM) != 0)
-                                || ((flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0);
-                    }
-                    obj.put("isSystem", isSystem);
-                    try {
-                        String b64 = drawableToBase64(ri.loadIcon(pm));
-                        if (b64 != null) obj.put("icon", b64);
-                    } catch (Exception ignored) {}
-                    arr.put(obj);
+            List<AppIconCache.AppEntry> entries = AppIconCache.getInstalledApps(context);
+            String myPkg = context.getPackageName();
+            for (int i = 0; i < entries.size(); i++) {
+                AppIconCache.AppEntry e = entries.get(i);
+                if (e == null || e.packageName == null) continue;
+                String pkg = e.packageName;
+                if (pkg.equals(myPkg)) continue;
+                if ("org.codeaurora.snapcam".equalsIgnoreCase(pkg)
+                        || "com.android.camera".equalsIgnoreCase(pkg)
+                        || "com.android.camera2".equalsIgnoreCase(pkg)) {
+                    continue;
                 }
+                JSONObject obj = new JSONObject();
+                obj.put("name", e.label != null ? e.label : pkg);
+                obj.put("pkg", pkg);
+                obj.put("isSystem", e.isSystem);
+                try {
+                    String b64 = AppIconCache.getIconBase64(context, pkg, e.activityName);
+                    if (b64 != null) obj.put("icon", b64);
+                } catch (Exception ignored) {}
+                arr.put(obj);
             }
         } catch (Exception e) {
             Log.e(TAG, "Error querying installed apps", e);
@@ -259,19 +233,17 @@ public final class AppRepository {
 
     private static boolean tryStartPackageByKeyword(Context context, String[] keywords) {
         try {
-            PackageManager pm = context.getPackageManager();
-            Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
-            mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+            List<AppIconCache.AppEntry> apps = AppIconCache.getInstalledApps(context);
             if (apps != null) {
                 String myPkg = context.getPackageName().toLowerCase();
-                for (ResolveInfo ri : apps) {
-                    if (ri.activityInfo == null || ri.activityInfo.packageName == null) continue;
-                    String pkg = ri.activityInfo.packageName.toLowerCase();
+                for (int i = 0; i < apps.size(); i++) {
+                    AppIconCache.AppEntry entry = apps.get(i);
+                    if (entry == null || entry.packageName == null) continue;
+                    String pkg = entry.packageName.toLowerCase();
                     if (pkg.equals(myPkg)) continue;
                     for (String kw : keywords) {
                         if (pkg.contains(kw)) {
-                            return tryStartPackage(context, ri.activityInfo.packageName);
+                            return tryStartPackage(context, entry.packageName);
                         }
                     }
                 }
@@ -280,29 +252,5 @@ public final class AppRepository {
             Log.w(TAG, "Keyword search failed", e);
         }
         return false;
-    }
-
-    private static String drawableToBase64(Drawable drawable) {
-        if (drawable == null) return null;
-        try {
-            int w = drawable.getIntrinsicWidth() > 0 ? drawable.getIntrinsicWidth() : 72;
-            int h = drawable.getIntrinsicHeight() > 0 ? drawable.getIntrinsicHeight() : 72;
-            Bitmap bitmap;
-            if (drawable instanceof BitmapDrawable) {
-                bitmap = ((BitmapDrawable) drawable).getBitmap();
-            } else {
-                bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                Canvas canvas = new Canvas(bitmap);
-                drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
-                drawable.draw(canvas);
-            }
-            if (bitmap != null) {
-                Bitmap scaled = Bitmap.createScaledBitmap(bitmap, 72, 72, true);
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                scaled.compress(Bitmap.CompressFormat.PNG, 85, baos);
-                return "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-            }
-        } catch (Exception ignored) {}
-        return null;
     }
 }

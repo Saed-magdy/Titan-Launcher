@@ -16,6 +16,7 @@ import android.os.Process;
 import android.util.Log;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Protects the head unit against boot-loop crashes: restarts up to 2 times within
@@ -29,29 +30,32 @@ public final class LauncherWatchdog {
     private static final String KEY_WATCHDOG_ENABLED = "watchdog_enabled";
     private static final int MAX_CONSECUTIVE_RESTARTS = 2;
     private static final long CRASH_LOOP_WINDOW_MS = 60000L;
+    private static final AtomicBoolean sInstalled = new AtomicBoolean(false);
 
     private LauncherWatchdog() {}
 
     public static void install(final Context context, Handler handler) {
         final Context appCtx = context.getApplicationContext();
-        final Thread.UncaughtExceptionHandler defaultHandler = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-            @Override
-            public void uncaughtException(Thread thread, Throwable throwable) {
-                Log.e(TAG, "FATAL CRASH DETECTED in thread " + (thread != null ? thread.getName() : "unknown"), throwable);
-                try {
-                    com.dongfeng.shinecockpit.diagnostics.CrashReporter.capture(appCtx, throwable);
-                } catch (Throwable ignored) {
+        if (sInstalled.compareAndSet(false, true)) {
+            final Thread.UncaughtExceptionHandler defaultHandler = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                @Override
+                public void uncaughtException(Thread thread, Throwable throwable) {
+                    Log.e(TAG, "FATAL CRASH DETECTED in thread " + (thread != null ? thread.getName() : "unknown"), throwable);
+                    try {
+                        com.dongfeng.shinecockpit.diagnostics.CrashReporter.capture(appCtx, throwable);
+                    } catch (Throwable ignored) {
+                    }
+                    handleFatalCrashAndRecovery(appCtx, "UncaughtException: " + (throwable != null ? throwable.getMessage() : "null"));
+                    if (defaultHandler != null) {
+                        defaultHandler.uncaughtException(thread, throwable);
+                    } else {
+                        Process.killProcess(Process.myPid());
+                        System.exit(10);
+                    }
                 }
-                handleFatalCrashAndRecovery(appCtx, "UncaughtException: " + (throwable != null ? throwable.getMessage() : "null"));
-                if (defaultHandler != null) {
-                    defaultHandler.uncaughtException(thread, throwable);
-                } else {
-                    Process.killProcess(Process.myPid());
-                    System.exit(10);
-                }
-            }
-        });
+            });
+        }
 
         // Reset consecutive crash counter after 40s of stable operation
         handler.postDelayed(new Runnable() {

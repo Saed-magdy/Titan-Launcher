@@ -8,9 +8,13 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.SystemClock;
 import android.util.Log;
 import com.qinggan.canbus.AirConditionState;
 import com.qinggan.canbus.VehicleState;
+
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Direct Binder Interface for Qinggan / Dongfeng Automotive CAN Bus System ("qg.canbus").
@@ -54,12 +58,16 @@ public class CanBusClient {
     // Transaction code 43 = df L() [WindowStatus: windows, sunroof, roll, tilt]
     private static final int TRANSACTION_GET_WINDOWS = 43;
 
-    private IBinder mServiceBinder = null;
+    private volatile IBinder mServiceBinder = null;
     private volatile boolean mIsConnected = false;
     private volatile boolean mRunning = true;
-    private Thread mReconnectThread = null;
+    private ScheduledFuture<?> mReconnectFuture = null;
+    private long mReconnectDelayMs = 1500L;
     private Context mContext = null;
     private boolean mIsBound = false;
+    private static volatile java.lang.reflect.Method sGetServiceMethod = null;
+    private volatile IBinder mSystemPolicyBinder = null;
+    private volatile int mCachedAvmState = 0;
 
     // Live turn signal latch (used by 1200ms blinker persistence)
     private volatile boolean mStalkLeft = false;
@@ -85,12 +93,25 @@ public class CanBusClient {
     private volatile int mCachedOffUnlock = -1;
     private volatile long mLastLocksPollMs = 0L;
 
+    // Cached C65 fallback lamp state (refreshed every 1.5s instead of every 130ms poll)
+    private volatile long mLastLampFallbackMs = 0L;
+    private volatile boolean mCachedFallbackPosLight = false;
+    private volatile boolean mCachedFallbackHighBeam = false;
+    private volatile boolean mCachedFallbackLowBeam = false;
+    private volatile boolean mCachedFallbackFogFront = false;
+
     private final ServiceConnection mServiceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             Log.i(TAG, "CanBusService connected via bindService: " + name);
             mServiceBinder = service;
             mIsConnected = (service != null && service.isBinderAlive());
+            if (mIsConnected) {
+                synchronized (CanBusClient.this) {
+                    mReconnectDelayMs = 1500L;
+                    cancelReconnectLocked();
+                }
+            }
         }
 
         @Override
@@ -99,45 +120,71 @@ public class CanBusClient {
             mServiceBinder = null;
             mIsConnected = false;
             mIsBound = false;
+            scheduleReconnectIfNeeded();
         }
     };
 
     public CanBusClient() {
-        this(null);
+        this(null, true);
     }
 
     public CanBusClient(Context context) {
-        this.mContext = context;
-        connectService();
-        startAutoReconnectLoop();
+        this(context, true);
     }
 
-    private void startAutoReconnectLoop() {
-        mReconnectThread = new Thread(new Runnable() {
+    public CanBusClient(Context context, boolean connectImmediately) {
+        this.mContext = (context != null) ? context.getApplicationContext() : null;
+        if (connectImmediately) {
+            if (!connectService()) {
+                scheduleReconnectIfNeeded();
+            }
+        }
+    }
+
+    public void connectAsync() {
+        if (!mRunning || isConnected()) return;
+        if (!connectService()) {
+            scheduleReconnectIfNeeded();
+        }
+    }
+
+    private synchronized void cancelReconnectLocked() {
+        if (mReconnectFuture != null) {
+            mReconnectFuture.cancel(false);
+            mReconnectFuture = null;
+        }
+    }
+
+    private synchronized void scheduleReconnectIfNeeded() {
+        if (!mRunning || isConnected()) return;
+        if (mReconnectFuture != null && !mReconnectFuture.isDone()) return;
+        final long delay = mReconnectDelayMs;
+        mReconnectDelayMs = Math.min(20000L, mReconnectDelayMs * 2L);
+        mReconnectFuture = AppExecutors.get().telemetryExecutor().schedule(new Runnable() {
             @Override
             public void run() {
-                while (mRunning && !Thread.currentThread().isInterrupted()) {
-                    try {
-                        Thread.sleep(2500);
-                        if (mRunning && !isConnected()) {
-                            connectService();
+                synchronized (CanBusClient.this) {
+                    mReconnectFuture = null;
+                }
+                if (!mRunning || isConnected()) return;
+                try {
+                    if (connectService()) {
+                        synchronized (CanBusClient.this) {
+                            mReconnectDelayMs = 1500L;
                         }
-                    } catch (InterruptedException e) {
-                        break;
-                    } catch (Exception ignored) {}
+                    } else {
+                        scheduleReconnectIfNeeded();
+                    }
+                } catch (Exception ignored) {
+                    scheduleReconnectIfNeeded();
                 }
             }
-        }, "CanBusReconnectThread");
-        mReconnectThread.setDaemon(true);
-        mReconnectThread.start();
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     public synchronized void release() {
         mRunning = false;
-        if (mReconnectThread != null) {
-            mReconnectThread.interrupt();
-            mReconnectThread = null;
-        }
+        cancelReconnectLocked();
         if (mContext != null && mIsBound) {
             try {
                 mContext.unbindService(mServiceConnection);
@@ -189,9 +236,7 @@ public class CanBusClient {
         String[] candidateNames = new String[] { "qg.canbus", "canbus", "com.qinggan.canbus", "qg_canbus", "car_service" };
         for (String name : candidateNames) {
             try {
-                Class<?> smClass = Class.forName("android.os.ServiceManager");
-                java.lang.reflect.Method getService = smClass.getMethod("getService", String.class);
-                IBinder binder = (IBinder) getService.invoke(null, name);
+                IBinder binder = lookupServiceManagerBinder(name);
                 if (binder != null && binder.isBinderAlive()) {
                     mServiceBinder = binder;
                     mIsConnected = true;
@@ -205,6 +250,35 @@ public class CanBusClient {
         return mIsConnected;
     }
 
+    private static IBinder lookupServiceManagerBinder(String serviceName) {
+        if (serviceName == null) return null;
+        try {
+            java.lang.reflect.Method m = sGetServiceMethod;
+            if (m == null) {
+                Class<?> smClass = Class.forName("android.os.ServiceManager");
+                m = smClass.getMethod("getService", String.class);
+                sGetServiceMethod = m;
+            }
+            return (IBinder) m.invoke(null, serviceName);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private IBinder getSystemPolicyBinder() {
+        IBinder b = mSystemPolicyBinder;
+        if (b != null && b.isBinderAlive()) {
+            return b;
+        }
+        b = lookupServiceManagerBinder("qg.system_policy");
+        if (b != null && b.isBinderAlive()) {
+            mSystemPolicyBinder = b;
+            return b;
+        }
+        mSystemPolicyBinder = null;
+        return null;
+    }
+
     public boolean isConnected() {
         return mIsConnected && mServiceBinder != null && mServiceBinder.isBinderAlive();
     }
@@ -215,6 +289,7 @@ public class CanBusClient {
     public boolean setVehicleState(VehicleState state, int value) {
         if (!isConnected()) {
             if (!connectService()) {
+                scheduleReconnectIfNeeded();
                 Log.d(TAG, "[MOCK/SIM] setVehicleState: " + (state != null ? state.name() : "null") + " -> " + value);
                 return true;
             }
@@ -344,6 +419,7 @@ public class CanBusClient {
     public int getVehicleState(VehicleState state) {
         if (!isConnected()) {
             if (!connectService()) {
+                scheduleReconnectIfNeeded();
                 if (mContext != null && state != null) {
                     try {
                         return android.provider.Settings.System.getInt(mContext.getContentResolver(), state.name(), -1);
@@ -366,7 +442,6 @@ public class CanBusClient {
             if (res) {
                 reply.readException();
                 int val = reply.readInt();
-                Log.d(TAG, "getVehicleState from CAN: " + (state != null ? state.name() : "null") + " = " + val);
                 return val;
             }
         } catch (Exception e) {
@@ -678,21 +753,26 @@ public class CanBusClient {
             data4.recycle();
             reply4.recycle();
         }
-        try {
+        long lampNowMs = SystemClock.elapsedRealtime();
+        boolean refreshLampFallback = (mLastLampFallbackMs == 0L || (lampNowMs - mLastLampFallbackMs) >= 1500L);
+        if (refreshLampFallback) {
+            mLastLampFallbackMs = lampNowMs;
             if (!snap.posLight) {
                 int pSt = getVehicleState(VehicleState.PositionLamp);
                 int lSt = getVehicleState(VehicleState.LITTLE_LIGHT_STATUS);
-                if (pSt == 1 || pSt == 2 || lSt == 2) snap.posLight = true;
+                mCachedFallbackPosLight = (pSt == 1 || pSt == 2 || lSt == 2);
+            } else {
+                mCachedFallbackPosLight = false;
             }
-            if (!snap.highBeam && getVehicleState(VehicleState.HIGH_BEAM) == 2) {
-                snap.highBeam = true;
-            }
-            if (!snap.lowBeam && getVehicleState(VehicleState.LOW_BEAM) == 2) {
-                snap.lowBeam = true;
-            }
-            if (!snap.fogFront && getVehicleState(VehicleState.FOG_LIGHT) == 2) {
-                snap.fogFront = true;
-            }
+            mCachedFallbackHighBeam = !snap.highBeam && getVehicleState(VehicleState.HIGH_BEAM) == 2;
+            mCachedFallbackLowBeam = !snap.lowBeam && getVehicleState(VehicleState.LOW_BEAM) == 2;
+            mCachedFallbackFogFront = !snap.fogFront && getVehicleState(VehicleState.FOG_LIGHT) == 2;
+        }
+        try {
+            if (!snap.posLight && mCachedFallbackPosLight) snap.posLight = true;
+            if (!snap.highBeam && mCachedFallbackHighBeam) snap.highBeam = true;
+            if (!snap.lowBeam && mCachedFallbackLowBeam) snap.lowBeam = true;
+            if (!snap.fogFront && mCachedFallbackFogFront) snap.fogFront = true;
             // Real hazard is active only when hazard caution light is on or both turn signals flash together
             if (snap.dirL && snap.dirR) {
                 snap.hazard = true;
@@ -919,20 +999,28 @@ public class CanBusClient {
      * Camera service because the vehicle cameras are composited by the head unit.
      * Returns -1 when the system policy service is unavailable.
      */
+    public int getCachedAvmState() {
+        return mCachedAvmState;
+    }
+
     public int getSystemAvmState() {
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
         try {
-            Class<?> serviceManager = Class.forName("android.os.ServiceManager");
-            java.lang.reflect.Method getService = serviceManager.getMethod("getService", String.class);
-            IBinder binder = (IBinder) getService.invoke(null, "qg.system_policy");
+            IBinder binder = getSystemPolicyBinder();
             if (binder == null || !binder.isBinderAlive()) return -1;
 
             data.writeInterfaceToken("com.qinggan.system.ISystemPolicy");
-            if (!binder.transact(29, data, reply, 0)) return -1; // ISystemPolicy.getAVMState()
+            if (!binder.transact(29, data, reply, 0)) {
+                if (!binder.isBinderAlive()) mSystemPolicyBinder = null;
+                return -1; // ISystemPolicy.getAVMState()
+            }
             reply.readException();
-            return reply.readInt();
+            int state = reply.readInt();
+            if (state >= 0) mCachedAvmState = state;
+            return state;
         } catch (Throwable ignored) {
+            mSystemPolicyBinder = null;
             return -1;
         } finally {
             data.recycle();
@@ -944,9 +1032,7 @@ public class CanBusClient {
         Log.i(TAG, "openCamera360 requested");
         // Direct Binder transact to qg.system_policy (TRANSACTION_show_avm = 20)
         try {
-            Class<?> smClass = Class.forName("android.os.ServiceManager");
-            java.lang.reflect.Method getService = smClass.getMethod("getService", String.class);
-            IBinder binder = (IBinder) getService.invoke(null, "qg.system_policy");
+            IBinder binder = getSystemPolicyBinder();
             if (binder != null && binder.isBinderAlive()) {
                 Parcel data = Parcel.obtain();
                 Parcel reply = Parcel.obtain();
@@ -962,6 +1048,7 @@ public class CanBusClient {
                 }
             }
         } catch (Throwable t) {
+            mSystemPolicyBinder = null;
             Log.e(TAG, "openCamera360 direct binder failed", t);
         }
 

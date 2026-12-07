@@ -28,8 +28,10 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Titan Launcher GitHub In-App Auto Updater
@@ -42,7 +44,10 @@ public class GitHubUpdateChecker {
     private static final String REPO_API = "https://api.github.com/repos/Saed-magdy/Titan-Launcher/releases/latest";
 
     public static void checkForUpdates(final Context context, final boolean silentIfUpToDate) {
-        new Thread(new Runnable() {
+        if (context == null) return;
+        final WeakReference<Context> ctxRef = new WeakReference<Context>(context);
+        final Context appCtx = context.getApplicationContext();
+        AppExecutors.get().networkExecutor().execute(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -53,7 +58,7 @@ public class GitHubUpdateChecker {
                     // number. Now the manifest is the ONLY place the version is written.
                     String currentVersion = null;
                     try {
-                        PackageInfo pInfo = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                        PackageInfo pInfo = appCtx.getPackageManager().getPackageInfo(appCtx.getPackageName(), 0);
                         currentVersion = pInfo.versionName;
                     } catch (PackageManager.NameNotFoundException e) {
                         Log.e(TAG, "Could not read the installed version: " + e.getMessage());
@@ -62,7 +67,7 @@ public class GitHubUpdateChecker {
                         // Without knowing our own version we cannot compare safely, so we do not
                         // offer an update at all (better than offering the same version forever).
                         if (!silentIfUpToDate) {
-                            showToast(context, "تعذر معرفة إصدار اللانشر الحالي.");
+                            showToast(appCtx, "تعذر معرفة إصدار اللانشر الحالي.");
                         }
                         return;
                     }
@@ -109,28 +114,34 @@ public class GitHubUpdateChecker {
                             public void run() {
                                 if (isNewerVersion(finalCurVer, latestTag)) {
                                     if (finalDownloadUrl != null) {
-                                        showUpdateDialog(context, finalCurVer, latestTag, releaseNotes, finalDownloadUrl);
+                                        Context uiCtx = ctxRef.get();
+                                        if (!(uiCtx instanceof android.app.Activity)) {
+                                            uiCtx = MainActivity.getActiveInstance();
+                                        }
+                                        if (uiCtx instanceof android.app.Activity) {
+                                            showUpdateDialog(uiCtx, finalCurVer, latestTag, releaseNotes, finalDownloadUrl);
+                                        }
                                     } else if (!silentIfUpToDate) {
-                                        Toast.makeText(context, "يتوفر إصدار جديد (v" + latestTag + ") على GitHub ولكن ملف التثبيت غير مرفق بعد.", Toast.LENGTH_LONG).show();
+                                        Toast.makeText(appCtx, "يتوفر إصدار جديد (v" + latestTag + ") على GitHub ولكن ملف التثبيت غير مرفق بعد.", Toast.LENGTH_LONG).show();
                                     }
                                 } else if (!silentIfUpToDate) {
-                                    Toast.makeText(context, "اللانشر على أحدث إصدار بالفعل (v" + finalCurVer + ")", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(appCtx, "اللانشر على أحدث إصدار بالفعل (v" + finalCurVer + ")", Toast.LENGTH_SHORT).show();
                                 }
                             }
                         });
                     } else {
                         if (!silentIfUpToDate) {
-                            showToast(context, "تعذر الاتصال بـ GitHub للتحقق من التحديثات.");
+                            showToast(appCtx, "تعذر الاتصال بـ GitHub للتحقق من التحديثات.");
                         }
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "Update check failed: " + e.getMessage());
                     if (!silentIfUpToDate) {
-                        showToast(context, "خطأ في فحص التحديثات، تأكد من الاتصال بالإنترنت.");
+                        showToast(appCtx, "خطأ في فحص التحديثات، تأكد من الاتصال بالإنترنت.");
                     }
                 }
             }
-        }).start();
+        });
     }
 
     private static boolean isNewerVersion(String current, String latest) {
@@ -152,11 +163,12 @@ public class GitHubUpdateChecker {
 
     private static void showUpdateDialog(final Context context, final String currentVersion,
                                          final String newVersion, final String notes, final String downloadUrl) {
-        if (context instanceof android.app.Activity) {
-            android.app.Activity act = (android.app.Activity) context;
-            if (act.isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && act.isDestroyed())) {
-                return;
-            }
+        if (!(context instanceof android.app.Activity)) {
+            return;
+        }
+        android.app.Activity act = (android.app.Activity) context;
+        if (act.isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && act.isDestroyed())) {
+            return;
         }
         new AlertDialog.Builder(context)
                 .setTitle("🚀 تحديث جديد متاح (v" + currentVersion + " ← v" + newVersion + ")")
@@ -266,47 +278,24 @@ public class GitHubUpdateChecker {
             final TextView pctView = tmpPctView;
             final ProgressBar progressBar = tmpBar;
             final boolean[] downloadEnded = { false };
-
-            if (finalProgressDlg != null && pctView != null && progressBar != null) {
-                final Runnable pollProgress = new Runnable() {
-                    @Override
-                    public void run() {
-                        if (downloadEnded[0] || !finalProgressDlg.isShowing()) return;
-                        Cursor c = null;
+            final AtomicBoolean receiverRegistered = new AtomicBoolean(false);
+            final BroadcastReceiver[] receiverRef = new BroadcastReceiver[1];
+            final Runnable unregisterSafe = new Runnable() {
+                @Override
+                public void run() {
+                    if (receiverRegistered.compareAndSet(true, false) && receiverRef[0] != null) {
                         try {
-                            c = manager.query(new DownloadManager.Query().setFilterById(downloadId));
-                            if (c != null && c.moveToFirst()) {
-                                int status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
-                                long soFar = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-                                long total = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-                                if (total > 0) {
-                                    int pct = (int) Math.max(0, Math.min(100, (soFar * 100L) / total));
-                                    progressBar.setIndeterminate(false);
-                                    progressBar.setProgress(pct);
-                                    pctView.setText(pct + "%  (" + (soFar / 1024L) + " / " + (total / 1024L) + " KB)");
-                                } else {
-                                    progressBar.setIndeterminate(true);
-                                    pctView.setText((soFar / 1024L) + " KB");
-                                }
-                                if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
-                                    downloadEnded[0] = true;
-                                    try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
-                                    return;
-                                }
-                            }
-                        } catch (Throwable ignored) {
-                        } finally {
-                            if (c != null) c.close();
+                            appContext.unregisterReceiver(receiverRef[0]);
+                        } catch (Exception e) {
+                            Log.w(TAG, "Could not unregister download receiver: " + e.getMessage());
                         }
-                        progressHandler.postDelayed(this, 450L);
                     }
-                };
-                progressHandler.postDelayed(pollProgress, 300L);
-            }
+                }
+            };
 
             // Android tells every listening app when *any* download finishes.
             // We listen, and react only when it is our download (matching downloadId).
-            appContext.registerReceiver(new BroadcastReceiver() {
+            receiverRef[0] = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context c, Intent intent) {
                     long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
@@ -314,13 +303,9 @@ public class GitHubUpdateChecker {
                         return; // someone else's download, not ours
                     }
                     downloadEnded[0] = true;
+                    unregisterSafe.run();
                     if (finalProgressDlg != null && finalProgressDlg.isShowing()) {
                         try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
-                    }
-                    try {
-                        appContext.unregisterReceiver(this); // stop listening, we got our answer
-                    } catch (Exception e) {
-                        Log.w(TAG, "Could not unregister download receiver: " + e.getMessage());
                     }
 
                     if (!isDownloadSuccessful(manager, downloadId)) {
@@ -354,7 +339,101 @@ public class GitHubUpdateChecker {
                     installIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     appContext.startActivity(installIntent);
                 }
-            }, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+            };
+            appContext.registerReceiver(receiverRef[0], new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+            receiverRegistered.set(true);
+
+            // Safety timeout: never leak receiver if DownloadManager stalls or is cancelled externally.
+            progressHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!downloadEnded[0]) {
+                        downloadEnded[0] = true;
+                        unregisterSafe.run();
+                    }
+                }
+            }, 20 * 60 * 1000L);
+
+            if (finalProgressDlg != null && pctView != null && progressBar != null) {
+                final Runnable scheduleNextPoll = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (downloadEnded[0]) return;
+                        AppExecutors.get().ioExecutor().execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (downloadEnded[0]) return;
+                                Cursor c = null;
+                                boolean missing = false;
+                                int status = -1;
+                                long soFar = 0L;
+                                long total = 0L;
+                                try {
+                                    c = manager.query(new DownloadManager.Query().setFilterById(downloadId));
+                                    if (c != null && c.moveToFirst()) {
+                                        status = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                                        soFar = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                                        total = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                                    } else {
+                                        missing = true;
+                                    }
+                                } catch (Throwable ignored) {
+                                } finally {
+                                    if (c != null) c.close();
+                                }
+
+                                final boolean fMissing = missing;
+                                final int fStatus = status;
+                                final long fSoFar = soFar;
+                                final long fTotal = total;
+                                final Runnable outerPoll = this;
+                                progressHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (downloadEnded[0]) return;
+                                        if (fMissing || fStatus == DownloadManager.STATUS_FAILED) {
+                                            downloadEnded[0] = true;
+                                            unregisterSafe.run();
+                                            if (finalProgressDlg.isShowing()) {
+                                                try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
+                                            }
+                                            if (fStatus == DownloadManager.STATUS_FAILED) {
+                                                Toast.makeText(appContext, "فشل تنزيل التحديث، حاول مرة أخرى.", Toast.LENGTH_LONG).show();
+                                            }
+                                            return;
+                                        }
+                                        if (finalProgressDlg.isShowing()) {
+                                            if (fTotal > 0) {
+                                                int pct = (int) Math.max(0, Math.min(100, (fSoFar * 100L) / fTotal));
+                                                progressBar.setIndeterminate(false);
+                                                progressBar.setProgress(pct);
+                                                pctView.setText(pct + "%  (" + (fSoFar / 1024L) + " / " + (fTotal / 1024L) + " KB)");
+                                            } else {
+                                                progressBar.setIndeterminate(true);
+                                                pctView.setText((fSoFar / 1024L) + " KB");
+                                            }
+                                        }
+                                        if (fStatus == DownloadManager.STATUS_SUCCESSFUL) {
+                                            downloadEnded[0] = true;
+                                            if (finalProgressDlg.isShowing()) {
+                                                try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
+                                            }
+                                            return;
+                                        }
+                                        progressHandler.postDelayed(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                if (!downloadEnded[0]) AppExecutors.get().ioExecutor().execute(outerPoll);
+                                            }
+                                        }, 500L);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                };
+                progressHandler.postDelayed(scheduleNextPoll, 350L);
+            }
 
         } catch (Exception e) {
             Log.e(TAG, "Download error: " + e.getMessage(), e);
