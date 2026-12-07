@@ -3504,7 +3504,7 @@
       const dict = I18N[state.lang] || I18N['ar'];
 
       if (saveBtn) saveBtn.classList.add('saved-success');
-      if (saveLbl) saveLbl.innerText = '\u2713 \u062A\u0645 \u0627\u0644\u062D\u0641\u0638';
+      if (saveLbl) saveLbl.innerText = dict['save-success-btn'] || '\u2713 Saved';
       // e20026: no other window/popover + no rise; the SAME box turns green with a classic check ✓.
       if (toast) { toast.innerText = ''; toast.style.display = 'none'; }
 
