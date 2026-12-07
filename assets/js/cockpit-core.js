@@ -899,6 +899,7 @@ function setLanguage(lang) {
   if (typeof renderFuelWarnLevels === 'function') renderFuelWarnLevels();
   if (typeof renderSpeedAlertLimit === 'function') renderSpeedAlertLimit();
   if (typeof window.titanUpdateExpanderSummaries === 'function') window.titanUpdateExpanderSummaries();
+  if (typeof window.refreshOverlayPermissionUi === 'function') window.refreshOverlayPermissionUi();
   if (typeof updateCanStatusBadge === 'function' && typeof cachedCanConnected !== 'undefined') {
     updateCanStatusBadge(cachedCanConnected);
   }
