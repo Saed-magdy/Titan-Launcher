@@ -728,7 +728,7 @@ body.sw-studio-open #swcard {
   font-weight: 600;
 }
 
-#nav-radar-widget, #wxcard { display: none !important; }
+#wxcard { display: none !important; }
 
 /* ========================================================================
    WINDOWS 11 FLUENT 2 MINIMAL THEME FOR SHINEWAVE DROPDOWNS & QUICK PICKER

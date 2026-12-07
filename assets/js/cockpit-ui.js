@@ -19,8 +19,7 @@
         { id: 'btn-side-trunk', fn: toggleTrunk },
         { id: 'btn-side-sunroof', fn: openSunroofModal },
         { id: 'btn-save-settings', fn: saveAllSettings },
-        { id: 'tpms-badge', fn: openTpmsModal },
-        { id: 'nav-radar-widget', fn: cycleNavRadarDemo }
+        { id: 'tpms-badge', fn: openTpmsModal }
       ];
 
       buttonActions.forEach(item => {
@@ -852,112 +851,13 @@
     }
 
     /* ========================================================
-       6b. SMART NAV & RADAR COMPANION WIDGET (Google Maps + Radarbot)
-       ======================================================== */
-    const NAV_RADAR_PRESETS = [
-      {
-        mode: 'radar',
-        brand: 'RADARBOT',
-        dotColor: '#fca5a5',
-        brandColor: '#fca5a5',
-        speed: '90',
-        title: '\u0631\u0627\u062F\u0627\u0631 \u0645\u062A\u062D\u0631\u0643 \u0669\u0660',
-        dist: '100m',
-        tag: '\u062A\u0647\u062F\u0626\u0629',
-        badgeType: 'speed',
-        arrowPath: ''
-      },
-      {
-        mode: 'nav',
-        brand: 'MAPS',
-        dotColor: '#93c5fd',
-        brandColor: '#93c5fd',
-        speed: '',
-        title: '\u064A\u0645\u064A\u0646 \u0628\u0639\u062F \u0662\u0660\u0660\u0645',
-        dist: '200m',
-        tag: '\u0645\u062D\u0648\u0631 \u0662\u0666',
-        badgeType: 'arrow_right',
-        arrowPath: 'M9 4h6a3 3 0 0 1 3 3v13M14 9l4-5 4 5'
-      },
-      {
-        mode: 'standby',
-        brand: 'ROAD ASSIST',
-        dotColor: '#86efac',
-        brandColor: '#86efac',
-        speed: '',
-        title: '\u0627\u0644\u0637\u0631\u064A\u0642 \u0633\u0627\u0644\u0643',
-        dist: 'OK',
-        tag: 'STANDBY',
-        badgeType: 'standby',
-        arrowPath: 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z'
-      }
-    ];
-
-    let currentNavRadarIdx = 0;
-
-    function applyNavRadarPreset(preset) {
-      const speedSign = document.getElementById('nr-speed-sign');
-      const arrowSign = document.getElementById('nr-nav-arrow-sign');
-      const speedVal = document.getElementById('nr-speed-val');
-      const liveDot = document.getElementById('nr-live-dot');
-      const brandLbl = document.getElementById('nr-brand-label');
-      const titleEl = document.getElementById('nr-title');
-      const distEl = document.getElementById('nr-dist-val');
-      const tagEl = document.getElementById('nr-tag-end');
-      const gaugeRow = document.getElementById('nr-gauge-row');
-
-      if (brandLbl) {
-        brandLbl.innerText = preset.brand;
-        brandLbl.style.color = preset.brandColor;
-      }
-      if (liveDot) {
-        liveDot.style.background = preset.dotColor;
-        liveDot.style.boxShadow = '0 0 8px ' + preset.dotColor;
-      }
-      if (titleEl) titleEl.innerText = preset.title;
-      if (distEl) {
-        distEl.innerText = window.toLangDigits(preset.dist);
-        distEl.style.color = preset.dotColor;
-      }
-      if (tagEl) tagEl.innerText = preset.tag;
-
-      if (preset.badgeType === 'speed') {
-        if (speedSign) speedSign.style.display = 'flex';
-        if (arrowSign) arrowSign.style.display = 'none';
-        if (speedVal) speedVal.innerText = window.toLangDigits(preset.speed);
-        if (gaugeRow) {
-          gaugeRow.style.background = 'rgba(252, 165, 165, 0.14)';
-          gaugeRow.style.borderColor = 'rgba(252, 165, 165, 0.35)';
-        }
-      } else {
-        if (speedSign) speedSign.style.display = 'none';
-        if (arrowSign) {
-          arrowSign.style.display = 'flex';
-          const p = arrowSign.querySelector('path');
-          if (p && preset.arrowPath) p.setAttribute('d', preset.arrowPath);
-        }
-        if (gaugeRow) {
-          gaugeRow.style.background = 'rgba(0, 240, 255, 0.12)';
-          gaugeRow.style.borderColor = 'rgba(0, 240, 255, 0.3)';
-        }
-      }
-    }
-
-    function cycleNavRadarDemo() {
-      currentNavRadarIdx = (currentNavRadarIdx + 1) % NAV_RADAR_PRESETS.length;
-      applyNavRadarPreset(NAV_RADAR_PRESETS[currentNavRadarIdx]);
-      const p = NAV_RADAR_PRESETS[currentNavRadarIdx];
-      showLauncherToast('Mode: ' + p.brand + ' - ' + p.title, 1200);
-    }
-
-    /* ========================================================
        8 & 9. QUICK APP DOCK, APP DRAWER & RAM CLEANER
        ======================================================== */
     function launchDockApp(appKey) {
       const isAr = (typeof state !== 'undefined' && state.lang === 'ar');
       if (appKey === 'vehicle') {
         openSettings();
-        switchSettingsTab('locks');
+        switchSettingsTab('vehicle');
         return;
       }
       if (appKey === 'cam360') {
