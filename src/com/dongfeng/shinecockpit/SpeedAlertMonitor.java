@@ -3,71 +3,124 @@ package com.dongfeng.shinecockpit;
 import org.json.JSONObject;
 
 /**
- * Decides when to give the speed alert.
+ * Decides when to show the visual speed alert, continuous beep, and spoken warning.
  *
- * In plain words:
- * - The driver turns it on in Settings and picks a speed (40-200 km/h, default 120).
- *   It is OFF by default.
- * - The alert comes when the car stays above that speed for 3 seconds, so a short
- *   overtake does not trigger it.
- * - It does not repeat while the car stays above the speed. It can alert again only
- *   after the speed has dropped at least 5 km/h below it.
+ * Stages while speed stays above the active limit:
+ *  - 0.0s (immediate): visual alert shown (clears immediately when speed <= limit).
+ *  - 1.5s+: short beep repeats continuously (~every 900ms) without ducking music until speed <= limit.
+ *  - 4.0s+: spoken warning with music ducking, throttled by the driver-chosen cooldown (default 60s).
  *
- * This class only decides; MainActivity shows the message and plays the sound.
+ * Supports two modes:
+ *  - "fixed": uses the driver's chosen speed limit (40..200 km/h, default 120).
+ *  - "adaptive": follows active Radarbot road speed limits when available, falling back to the fixed limit.
  */
 final class SpeedAlertMonitor {
 
     static final int DEFAULT_LIMIT = 120;
     static final int MIN_LIMIT = 40;
     static final int MAX_LIMIT = 200;
-    private static final long CONFIRM_MS = 3000L;
-    private static final int REARM_BELOW = 5;
+    static final int DEFAULT_COOLDOWN_SEC = 60;
+    static final int MIN_COOLDOWN_SEC = 15;
+    static final int MAX_COOLDOWN_SEC = 300;
 
-    private boolean mArmed = true;
+    private static final long BEEP_DELAY_MS = 1500L;
+    private static final long BEEP_INTERVAL_MS = 900L;
+    private static final long VOICE_DELAY_MS = 4000L;
+    private static final long RADAR_LIMIT_TTL_MS = 25000L;
+
+    static final class AlertAction {
+        final boolean visualActive;
+        final boolean visualStateChanged;
+        final boolean playBeep;
+        final boolean speakVoice;
+        final int activeLimit;
+        final boolean isRoadLimit;
+
+        AlertAction(boolean visualActive, boolean visualStateChanged,
+                    boolean playBeep, boolean speakVoice,
+                    int activeLimit, boolean isRoadLimit) {
+            this.visualActive = visualActive;
+            this.visualStateChanged = visualStateChanged;
+            this.playBeep = playBeep;
+            this.speakVoice = speakVoice;
+            this.activeLimit = activeLimit;
+            this.isRoadLimit = isRoadLimit;
+        }
+    }
+
     private long mOverSinceMs = 0L;
+    private long mLastBeepMs = 0L;
+    private long mLastVoiceMs = 0L;
+
+    private boolean mLastVisualActive = false;
+    private int mLastVisualLimit = 0;
+    private boolean mLastVisualRoad = false;
+
+    private int mRadarLimit = 0;
+    private long mRadarExpiresMs = 0L;
 
     private String mCachedJson = null;
     private boolean mEnabled = false;
     private int mLimit = DEFAULT_LIMIT;
     private boolean mVoice = true;
+    private String mMode = "fixed";
+    private int mCooldownSec = DEFAULT_COOLDOWN_SEC;
+
+    /** Called when Radarbot posts a road speed limit notification. */
+    synchronized void onRadarSpeedLimit(int limitKmh, long nowMs) {
+        if (limitKmh >= 30 && limitKmh <= MAX_LIMIT) {
+            mRadarLimit = limitKmh;
+            mRadarExpiresMs = nowMs + RADAR_LIMIT_TTL_MS;
+        }
+    }
 
     /**
-     * Call with every speed reading from the car.
-     *
-     * @param kmh          current speed in km/h (0 or less = unknown)
-     * @param nowMs        SystemClock.elapsedRealtime()
-     * @param settingsJson the saved user settings
-     * @return the speed limit to alert about now, or 0 for no alert
+     * Evaluates the current car speed and returns what visual/beep/voice actions should fire now.
      */
-    synchronized int onSpeed(int kmh, long nowMs, String settingsJson) {
+    synchronized AlertAction evaluate(int kmh, long nowMs, String settingsJson) {
         readSettings(settingsJson);
-        if (!mEnabled || kmh <= 0) {
+        boolean useRoad = "adaptive".equals(mMode) && mRadarLimit > 0 && nowMs <= mRadarExpiresMs;
+        int activeLimit = useRoad ? mRadarLimit : mLimit;
+
+        if (!mEnabled || kmh <= 0 || kmh <= activeLimit) {
             mOverSinceMs = 0L;
-            if (!mEnabled || kmh <= mLimit - REARM_BELOW) mArmed = true;
-            return 0;
+            boolean changed = mLastVisualActive;
+            mLastVisualActive = false;
+            mLastVisualLimit = 0;
+            mLastVisualRoad = false;
+            return new AlertAction(false, changed, false, false, activeLimit, useRoad);
         }
-        if (kmh > mLimit) {
-            if (mOverSinceMs == 0L) mOverSinceMs = nowMs;
-            if (mArmed && nowMs - mOverSinceMs >= CONFIRM_MS) {
-                mArmed = false;
-                return mLimit;
-            }
-        } else {
-            mOverSinceMs = 0L;
-            if (kmh <= mLimit - REARM_BELOW) mArmed = true;
+
+        if (mOverSinceMs == 0L) {
+            mOverSinceMs = nowMs;
         }
-        return 0;
+        long overDuration = nowMs - mOverSinceMs;
+
+        boolean visualChanged = !mLastVisualActive || mLastVisualLimit != activeLimit || mLastVisualRoad != useRoad;
+        mLastVisualActive = true;
+        mLastVisualLimit = activeLimit;
+        mLastVisualRoad = useRoad;
+
+        boolean playBeep = false;
+        if (overDuration >= BEEP_DELAY_MS && (mLastBeepMs == 0L || nowMs - mLastBeepMs >= BEEP_INTERVAL_MS)) {
+            mLastBeepMs = nowMs;
+            playBeep = true;
+        }
+
+        boolean speakVoice = false;
+        long cooldownMs = mCooldownSec * 1000L;
+        if (mVoice && overDuration >= VOICE_DELAY_MS && (mLastVoiceMs == 0L || nowMs - mLastVoiceMs >= cooldownMs)) {
+            mLastVoiceMs = nowMs;
+            speakVoice = true;
+        }
+
+        return new AlertAction(true, visualChanged, playBeep, speakVoice, activeLimit, useRoad);
     }
 
     /** True when the alert is switched on (so the background check knows whether to read the speed). */
     synchronized boolean isEnabled(String settingsJson) {
         readSettings(settingsJson);
         return mEnabled;
-    }
-
-    /** True when the alert should be spoken; false = a short chime only. */
-    synchronized boolean useVoice() {
-        return mVoice;
     }
 
     private void readSettings(String json) {
@@ -77,6 +130,8 @@ final class SpeedAlertMonitor {
         mEnabled = false;
         mLimit = DEFAULT_LIMIT;
         mVoice = true;
+        mMode = "fixed";
+        mCooldownSec = DEFAULT_COOLDOWN_SEC;
         if (json.isEmpty()) return;
         try {
             JSONObject s = new JSONObject(json);
@@ -84,8 +139,11 @@ final class SpeedAlertMonitor {
             int limit = s.optInt("speedAlertLimit", DEFAULT_LIMIT);
             if (limit >= MIN_LIMIT && limit <= MAX_LIMIT) mLimit = limit;
             mVoice = s.optBoolean("speedAlertVoice", true);
+            String mode = s.optString("speedAlertMode", "fixed");
+            mMode = "adaptive".equalsIgnoreCase(mode) ? "adaptive" : "fixed";
+            int cd = s.optInt("speedAlertCooldownSec", DEFAULT_COOLDOWN_SEC);
+            if (cd >= MIN_COOLDOWN_SEC && cd <= MAX_COOLDOWN_SEC) mCooldownSec = cd;
         } catch (Exception ignored) {
-            // Broken settings: stay off rather than alert at a wrong speed.
             mEnabled = false;
         }
     }

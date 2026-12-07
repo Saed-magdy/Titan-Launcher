@@ -27,11 +27,12 @@ import java.util.Locale;
  */
 public final class LiveHttpStreamEngine {
     private static final String TAG = "SWLiveHttp";
-    private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final int CONNECT_TIMEOUT_MS = 7000;
     private static final int READ_TIMEOUT_MS = 10000;
     private static final int STREAM_BUF_CAPACITY = 65536;
     private static final int PROBE_LIMIT_BYTES = 20480;
-    private static final int MAX_RECONNECTS = 2;
+    private static final int MAX_INITIAL_RETRIES = 3;
+    private static final int MAX_STREAM_RECONNECTS = 5;
 
     private static final int[] ADTS_SAMPLE_RATES = {
             96000, 88200, 64000, 48000, 44100, 32000,
@@ -175,11 +176,14 @@ public final class LiveHttpStreamEngine {
             }
         } catch (Throwable ignored) {}
 
+        int initialRetries = 0;
         int reconnects = 0;
         String lastError = "Stream unavailable";
         try {
             while (!stopped) {
                 boolean shouldRetry = false;
+                long retryDelayMs = 800L;
+                long attemptStartMs = SystemClock.elapsedRealtime();
                 HttpURLConnection conn = null;
                 InputStream in = null;
                 MediaCodec codec = null;
@@ -269,18 +273,40 @@ public final class LiveHttpStreamEngine {
                     codec.start();
 
                     track = decodeLoop(in, buf, validLen, probe.kind, codec);
+                    if (playingNotified && (SystemClock.elapsedRealtime() - attemptStartMs) >= 15000L) {
+                        reconnects = 0;
+                    }
                     // Stream ended cleanly at EOF
-                    if (!stopped && playingNotified && reconnects < MAX_RECONNECTS) {
-                        reconnects++;
-                        shouldRetry = true;
-                        Log.i(TAG, "Stream EOF after playback; reconnect #" + reconnects);
+                    if (!stopped) {
+                        if (!playingNotified && initialRetries < MAX_INITIAL_RETRIES) {
+                            initialRetries++;
+                            shouldRetry = true;
+                            retryDelayMs = Math.min(3500L, initialRetries * 1000L);
+                            Log.i(TAG, "Stream EOF before playback; initial retry #" + initialRetries);
+                        } else if (playingNotified && reconnects < MAX_STREAM_RECONNECTS) {
+                            reconnects++;
+                            shouldRetry = true;
+                            retryDelayMs = Math.min(4000L, reconnects * 800L);
+                            Log.i(TAG, "Stream EOF after playback; reconnect #" + reconnects);
+                        }
                     }
                 } catch (Throwable t) {
                     lastError = t.getMessage() != null ? t.getMessage() : "Stream error";
-                    if (!stopped && playingNotified && reconnects < MAX_RECONNECTS) {
-                        reconnects++;
-                        shouldRetry = true;
-                        Log.w(TAG, "Transient stream failure; reconnect #" + reconnects + ": " + lastError);
+                    if (playingNotified && (SystemClock.elapsedRealtime() - attemptStartMs) >= 15000L) {
+                        reconnects = 0;
+                    }
+                    if (!stopped) {
+                        if (!playingNotified && initialRetries < MAX_INITIAL_RETRIES) {
+                            initialRetries++;
+                            shouldRetry = true;
+                            retryDelayMs = Math.min(3500L, initialRetries * 1000L);
+                            Log.w(TAG, "Initial stream connect failed; retry #" + initialRetries + ": " + lastError);
+                        } else if (playingNotified && reconnects < MAX_STREAM_RECONNECTS) {
+                            reconnects++;
+                            shouldRetry = true;
+                            retryDelayMs = Math.min(4000L, reconnects * 800L);
+                            Log.w(TAG, "Transient stream failure; reconnect #" + reconnects + ": " + lastError);
+                        }
                     }
                 } finally {
                     releaseAudioTrack(track);
@@ -292,15 +318,13 @@ public final class LiveHttpStreamEngine {
                 }
 
                 if (!shouldRetry || stopped) {
-                    if (!stopped && !playingNotified && callback != null) {
-                        callback.onStreamError(lastError);
-                    } else if (!stopped && playingNotified && callback != null) {
+                    if (!stopped && callback != null) {
                         callback.onStreamError(lastError);
                     }
                     break;
                 }
                 try {
-                    Thread.sleep(250L);
+                    Thread.sleep(retryDelayMs);
                 } catch (InterruptedException ie) {
                     break;
                 }

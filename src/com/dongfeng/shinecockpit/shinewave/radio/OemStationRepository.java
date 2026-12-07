@@ -12,10 +12,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads OEM factory radio stations (ContentProvider + RadioService), persists a read-only
@@ -82,6 +84,16 @@ public final class OemStationRepository {
         mergeInto(merged, loadScannedStations(band), false);
         mergeInto(merged, loadLocalFavorites(band), true);
 
+        Set<Integer> unfavs = loadUnfavFrequencies(band);
+        if (!unfavs.isEmpty()) {
+            for (Integer f : unfavs) {
+                Station cur = merged.get(f);
+                if (cur != null && cur.isFavorite) {
+                    merged.put(f, new Station(cur.name, cur.frequencyKhz, false));
+                }
+            }
+        }
+
         List<Station> sorted = new ArrayList<>(merged.values());
         Collections.sort(sorted, new Comparator<Station>() {
             @Override
@@ -93,21 +105,46 @@ public final class OemStationRepository {
         return sorted;
     }
 
+    public String findStationName(int band, int frequencyKhz) {
+        int norm = FmAmTunerController.clampFrequency(band, frequencyKhz);
+        for (Station s : loadLocalFavorites(band)) {
+            if (s.frequencyKhz == norm && !s.name.isEmpty()) return s.name;
+        }
+        for (Station s : loadCachedOemStations(band)) {
+            if (s.frequencyKhz == norm && !s.name.isEmpty()) return s.name;
+        }
+        return "";
+    }
+
     public boolean toggleLocalFavorite(int band, int frequencyKhz, String name) {
         int norm = FmAmTunerController.clampFrequency(band, frequencyKhz);
         List<Station> favs = loadLocalFavorites(band);
-        boolean removed = false;
+        Set<Integer> unfavs = loadUnfavFrequencies(band);
+        boolean wasLocalFav = false;
         List<Station> updated = new ArrayList<>();
         for (Station s : favs) {
             if (s.frequencyKhz == norm) {
-                removed = true;
+                wasLocalFav = true;
             } else {
                 updated.add(s);
             }
         }
-        if (!removed) {
-            updated.add(0, new Station(name, norm, true));
+        boolean removed = false;
+        if (wasLocalFav) {
+            removed = true;
+            unfavs.add(norm);
+        } else {
+            // Check whether it is currently an OEM-marked favorite not in unfavs
+            boolean wasOemFav = !unfavs.contains(norm) && isOemFavorite(band, norm);
+            if (wasOemFav) {
+                removed = true;
+                unfavs.add(norm);
+            } else {
+                unfavs.remove(norm);
+                updated.add(0, new Station(name, norm, true));
+            }
         }
+        saveUnfavFrequencies(band, unfavs);
         saveLocalFavorites(band, updated);
         return !removed;
     }
@@ -118,15 +155,58 @@ public final class OemStationRepository {
     public void saveOrUpdateLocalFavorite(int band, int frequencyKhz, String name) {
         int norm = FmAmTunerController.clampFrequency(band, frequencyKhz);
         String cleanName = name != null ? name.trim() : "";
+        Set<Integer> unfavs = loadUnfavFrequencies(band);
+        unfavs.remove(norm);
+        saveUnfavFrequencies(band, unfavs);
         List<Station> favs = loadLocalFavorites(band);
         List<Station> updated = new ArrayList<>();
-        updated.add(new Station(cleanName, norm, true));
+        boolean replaced = false;
         for (Station s : favs) {
-            if (s.frequencyKhz != norm) {
+            if (s.frequencyKhz == norm) {
+                updated.add(new Station(cleanName, norm, true));
+                replaced = true;
+            } else {
                 updated.add(s);
             }
         }
+        if (!replaced) {
+            updated.add(0, new Station(cleanName, norm, true));
+        }
         saveLocalFavorites(band, updated);
+    }
+
+    private boolean isOemFavorite(int band, int normFreq) {
+        boolean isFm = (band == FmAmTunerController.BAND_FM);
+        for (Station s : queryProvider(FAVORITES_URI, isFm, true)) {
+            if (s.frequencyKhz == normFreq) return true;
+        }
+        for (Station s : loadCachedOemStations(band)) {
+            if (s.frequencyKhz == normFreq && s.isFavorite) return true;
+        }
+        return false;
+    }
+
+    private Set<Integer> loadUnfavFrequencies(int band) {
+        String key = "radio_unfavs_" + (band == FmAmTunerController.BAND_FM ? "fm" : "am");
+        String raw = prefs.getString(key, "[]");
+        Set<Integer> set = new HashSet<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                int f = arr.optInt(i, 0);
+                if (f > 0) set.add(f);
+            }
+        } catch (Throwable ignored) {}
+        return set;
+    }
+
+    private void saveUnfavFrequencies(int band, Set<Integer> freqs) {
+        String key = "radio_unfavs_" + (band == FmAmTunerController.BAND_FM ? "fm" : "am");
+        JSONArray arr = new JSONArray();
+        for (Integer f : freqs) {
+            if (f != null && f > 0) arr.put(f);
+        }
+        prefs.edit().putString(key, arr.toString()).apply();
     }
 
     /**

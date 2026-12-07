@@ -5,6 +5,7 @@
 package com.dongfeng.shinecockpit;
 
 import android.content.Context;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -40,6 +41,7 @@ public final class SteeringWheelKeyHandler {
     public interface HostCallback {
         ShineWaveEngine getShineWaveEngine();
         void evaluateJs(String script);
+        boolean isAvmOverlayActive();
     }
 
     private final Context mContext;
@@ -61,8 +63,34 @@ public final class SteeringWheelKeyHandler {
     private long mSwcKeyDownTime = 0L;
 
     public SteeringWheelKeyHandler(Context context, HostCallback callback) {
-        this.mContext = context;
+        this.mContext = (context != null) ? context.getApplicationContext() : null;
         this.mCallback = callback;
+    }
+
+    private boolean shouldYieldToSystemCallOrAvm() {
+        if (mContext != null) {
+            try {
+                AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    int mode = am.getMode();
+                    if (mode == AudioManager.MODE_IN_CALL
+                            || mode == AudioManager.MODE_RINGTONE
+                            || mode == AudioManager.MODE_IN_COMMUNICATION) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (mCallback != null) {
+            ShineWaveEngine sw = mCallback.getShineWaveEngine();
+            if (sw != null && sw.isCallInProgress()) {
+                return true;
+            }
+            if (mCallback.isAvmOverlayActive()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void registerQingganKeys() {
@@ -114,6 +142,10 @@ public final class SteeringWheelKeyHandler {
                             final int keyCode = ((Number) args[0]).intValue();
                             final boolean isHandledMedia = isQingganMediaKey(keyCode);
                             if (!isHandledMedia) {
+                                return false;
+                            }
+                            if (shouldYieldToSystemCallOrAvm()) {
+                                stopQingganSeek();
                                 return false;
                             }
                             if ("onKeyDown".equals(name)) {
@@ -312,6 +344,12 @@ public final class SteeringWheelKeyHandler {
 
         if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
                 || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS || code == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            if (shouldYieldToSystemCallOrAvm()) {
+                cancelSeekTimers();
+                mIsLongPressSeeking = false;
+                mPressedSwcKey = 0;
+                return false;
+            }
             // Avoid duplicate timers when Qinggan KeyManager intercept/listener already owns virtual SWC keys
             if (mQingganKeyRegistered && event.getDeviceId() <= 0) {
                 return true;
@@ -322,43 +360,34 @@ public final class SteeringWheelKeyHandler {
             final String dir = isForward ? "forward" : "backward";
 
             if (action == KeyEvent.ACTION_DOWN) {
-                if (mPressedSwcKey == 0) {
+                if (mPressedSwcKey == 0 && event.getRepeatCount() == 0) {
                     mPressedSwcKey = code;
                     mSwcKeyDownTime = System.currentTimeMillis();
                     mIsLongPressSeeking = false;
-
+                } else if (mPressedSwcKey == code && event.getRepeatCount() == 1 && !mIsLongPressSeeking) {
                     if (sw == null || sw.supportsAdvancedControls()) {
-                        mLongPressSeekRunnable = new Runnable() {
+                        mIsLongPressSeeking = true;
+                        if (sw != null) {
+                            sw.startLongSeek(isForward ? 1 : -1);
+                        } else {
+                            CockpitMediaListenerService.seekBy(mContext, stepMs);
+                        }
+                        mCallback.evaluateJs("if (typeof window.onSwcSeek === 'function') { window.onSwcSeek('" + dir + "', " + SWC_SEEK_STEP_MS + "); }");
+                        mContinuousSeekRunnable = new Runnable() {
                             @Override
                             public void run() {
-                                ShineWaveEngine curSw = mCallback.getShineWaveEngine();
-                                if (curSw != null && !curSw.supportsAdvancedControls()) return;
-                                mIsLongPressSeeking = true;
-                                if (curSw != null) {
-                                    curSw.startLongSeek(isForward ? 1 : -1);
-                                } else {
-                                    CockpitMediaListenerService.seekBy(mContext, stepMs);
-                                }
-                                mCallback.evaluateJs("if (typeof window.onSwcSeek === 'function') { window.onSwcSeek('" + dir + "', " + SWC_SEEK_STEP_MS + "); }");
-
-                                mContinuousSeekRunnable = new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        if (mIsLongPressSeeking && mPressedSwcKey != 0) {
-                                            ShineWaveEngine loopSw = mCallback.getShineWaveEngine();
-                                            if (loopSw != null && !loopSw.supportsAdvancedControls()) return;
-                                            if (loopSw == null) {
-                                                CockpitMediaListenerService.seekBy(mContext, stepMs);
-                                            }
-                                            mCallback.evaluateJs("if (typeof window.onSwcSeek === 'function') { window.onSwcSeek('" + dir + "', " + SWC_SEEK_STEP_MS + "); }");
-                                            mHandler.postDelayed(this, SWC_SEEK_INTERVAL_MS);
-                                        }
+                                if (mIsLongPressSeeking && mPressedSwcKey == code) {
+                                    ShineWaveEngine loopSw = mCallback.getShineWaveEngine();
+                                    if (loopSw != null && !loopSw.supportsAdvancedControls()) return;
+                                    if (loopSw == null) {
+                                        CockpitMediaListenerService.seekBy(mContext, stepMs);
                                     }
-                                };
-                                mHandler.postDelayed(mContinuousSeekRunnable, SWC_SEEK_INTERVAL_MS);
+                                    mCallback.evaluateJs("if (typeof window.onSwcSeek === 'function') { window.onSwcSeek('" + dir + "', " + SWC_SEEK_STEP_MS + "); }");
+                                    mHandler.postDelayed(this, SWC_SEEK_INTERVAL_MS);
+                                }
                             }
                         };
-                        mHandler.postDelayed(mLongPressSeekRunnable, SWC_LONG_PRESS_DELAY_MS);
+                        mHandler.postDelayed(mContinuousSeekRunnable, SWC_SEEK_INTERVAL_MS);
                     }
                 }
                 return true;
@@ -392,6 +421,9 @@ public final class SteeringWheelKeyHandler {
             }
         } else if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY
                 || code == KeyEvent.KEYCODE_MEDIA_PAUSE || code == KeyEvent.KEYCODE_MEDIA_STOP) {
+            if (shouldYieldToSystemCallOrAvm()) {
+                return false;
+            }
             if (action == KeyEvent.ACTION_UP) {
                 if (sw != null) sw.handleCommand("toggle");
                 else CockpitMediaListenerService.togglePlayPause(mContext);

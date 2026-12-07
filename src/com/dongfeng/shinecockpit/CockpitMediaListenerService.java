@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -15,13 +14,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
-import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.util.List;
 
 /**
@@ -36,6 +33,7 @@ public class CockpitMediaListenerService extends NotificationListenerService {
 
     private MediaSessionManager mSessionManager = null;
     private MediaController mActiveController = null;
+    private MediaSessionManager.OnActiveSessionsChangedListener mSessionsListener = null;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     public interface MediaEventListener {
@@ -75,12 +73,19 @@ public class CockpitMediaListenerService extends NotificationListenerService {
         if (sInstance == this) {
             sInstance = null;
         }
+        if (mSessionManager != null && mSessionsListener != null) {
+            try {
+                mSessionManager.removeOnActiveSessionsChangedListener(mSessionsListener);
+            } catch (Throwable ignored) {}
+            mSessionsListener = null;
+        }
         if (mActiveController != null) {
             try {
                 mActiveController.unregisterCallback(mControllerCallback);
             } catch (Exception ignored) {}
             mActiveController = null;
         }
+        mMainHandler.removeCallbacksAndMessages(null);
         Log.i(TAG, "CockpitMediaListenerService onDestroy");
     }
 
@@ -103,14 +108,20 @@ public class CockpitMediaListenerService extends NotificationListenerService {
         try {
             mSessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
             if (mSessionManager != null) {
+                if (mSessionsListener != null) {
+                    try {
+                        mSessionManager.removeOnActiveSessionsChangedListener(mSessionsListener);
+                    } catch (Throwable ignored) {}
+                }
+                mSessionsListener = new MediaSessionManager.OnActiveSessionsChangedListener() {
+                    @Override
+                    public void onActiveSessionsChanged(List<MediaController> controllers) {
+                        Log.i(TAG, "Active media sessions changed: " + (controllers != null ? controllers.size() : 0));
+                        updateActiveSessions();
+                    }
+                };
                 mSessionManager.addOnActiveSessionsChangedListener(
-                    new MediaSessionManager.OnActiveSessionsChangedListener() {
-                        @Override
-                        public void onActiveSessionsChanged(List<MediaController> controllers) {
-                            Log.i(TAG, "Active media sessions changed: " + (controllers != null ? controllers.size() : 0));
-                            updateActiveSessions();
-                        }
-                    },
+                    mSessionsListener,
                     new ComponentName(this, CockpitMediaListenerService.class)
                 );
             }
@@ -215,87 +226,21 @@ public class CockpitMediaListenerService extends NotificationListenerService {
 
     private void notifyMediaChange() {
         if (sListener == null || mActiveController == null) return;
-
-        try {
-            final MediaMetadata meta = mActiveController.getMetadata();
-            final PlaybackState state = mActiveController.getPlaybackState();
-            final String pkg = mActiveController.getPackageName();
-
-            String title = "ShineWave Audio";
-            String artist = "Lossless Hi-Fi Cockpit Sound";
-            String album = "";
-            long durationMs = 225000L;
-            long positionMs = 0L;
-            boolean isPlaying = false;
-            String albumArtBase64 = null;
-
-            if (meta != null) {
-                CharSequence t = meta.getText(MediaMetadata.METADATA_KEY_TITLE);
-                if (t != null && t.length() > 0) title = stripExtension(t.toString());
-
-                CharSequence a = meta.getText(MediaMetadata.METADATA_KEY_ARTIST);
-                if (a != null && a.length() > 0) artist = a.toString();
-
-                CharSequence al = meta.getText(MediaMetadata.METADATA_KEY_ALBUM);
-                if (al != null && al.length() > 0) album = al.toString();
-
-                long dur = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
-                if (dur > 0) durationMs = dur;
-
-                // Extract Album Art Bitmap
-                Bitmap artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-                if (artBmp == null) artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
-                if (artBmp == null) artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-
-                if (artBmp != null) {
-                    try {
-                        // Scale to 180x180 for low memory & fast IPC transfer
-                        int w = artBmp.getWidth();
-                        int h = artBmp.getHeight();
-                        int targetDim = 180;
-                        Bitmap scaled;
-                        if (w > targetDim || h > targetDim) {
-                            scaled = Bitmap.createScaledBitmap(artBmp, targetDim, targetDim, true);
-                        } else {
-                            scaled = artBmp;
-                        }
-                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos);
-                        byte[] b = baos.toByteArray();
-                        albumArtBase64 = "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP);
-                    } catch (Throwable th) {
-                        Log.w(TAG, "Error encoding album art bitmap: " + th.getMessage());
-                    }
-                }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            MediaEventListener listener = sListener;
+            if (listener != null) {
+                listener.onMediaUpdated(null);
             }
-
-            if (state != null) {
-                isPlaying = (state.getState() == PlaybackState.STATE_PLAYING);
-                positionMs = state.getPosition();
-            }
-
-            final JSONObject json = new JSONObject();
-            json.put("title", title);
-            json.put("artist", artist);
-            json.put("album", album);
-            json.put("duration", Math.max(1, durationMs / 1000));
-            json.put("position", Math.max(0, positionMs / 1000));
-            json.put("playing", isPlaying);
-            json.put("package", pkg != null ? pkg : "");
-            if (albumArtBase64 != null) {
-                json.put("albumArt", albumArtBase64);
-            }
-
+        } else {
             mMainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (sListener != null) {
-                        sListener.onMediaUpdated(json);
+                    MediaEventListener listener = sListener;
+                    if (listener != null) {
+                        listener.onMediaUpdated(null);
                     }
                 }
             });
-        } catch (Exception e) {
-            Log.e(TAG, "Error building media JSON: " + e.getMessage(), e);
         }
     }
 

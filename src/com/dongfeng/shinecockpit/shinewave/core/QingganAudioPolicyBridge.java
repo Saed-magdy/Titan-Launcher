@@ -178,9 +178,12 @@ public final class QingganAudioPolicyBridge {
     /**
      * Routes hardware DSP audio to Media/Music (streamType = 3).
      * Returns immediately; the actual OEM call runs on the audio policy worker.
+     * Note: Do NOT call requestMediaAudioFocus() here with an anonymous listener,
+     * because NativeStreamPlayer holds its own AUDIOFOCUS_GAIN listener and an
+     * anonymous request causes Android AudioService to dispatch AUDIOFOCUS_LOSS
+     * back to NativeStreamPlayer, immediately pausing local/USB playback.
      */
     public boolean routeToMusic() {
-        requestMediaAudioFocus();
         return enqueueRoute(STREAM_MUSIC);
     }
 

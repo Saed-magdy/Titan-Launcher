@@ -7,10 +7,9 @@ package com.dongfeng.shinecockpit;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -28,8 +27,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
-import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -38,31 +37,30 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-import com.dongfeng.shinecockpit.diagnostics.DiagnosticsLog;
 import com.dongfeng.shinecockpit.diagnostics.DiagnosticsManager;
-import com.dongfeng.shinecockpit.shinewave.core.AudioSourceType;
 import com.dongfeng.shinecockpit.shinewave.core.ShineWaveEngine;
 
-import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Main cockpit launcher Activity hosting the hardware-accelerated WebView UI,
- * JavaScript bridge, CAN telemetry loop, and integrated ShineWave audio coordinator.
+ * multi-page widget container, and lifecycle coordination. Telemetry, safety alerts,
+ * JS bridges, settings backups, and executors live in dedicated collaborators.
  */
 public class MainActivity extends Activity implements CockpitMediaListenerService.MediaEventListener {
     private static final String TAG = "DongfengCockpit";
-    private static final String PREF_HUB = "ShineHubPrefs";
+    static final String PREF_HUB = "ShineHubPrefs";
+    private static final int REQ_PICK_WIDGET_WALLPAPER = 7303;
 
     private static android.content.MutableContextWrapper sWebViewContext;
     private static WebView sSharedWebView;
+    private static final CockpitWebChromeClient sWebChromeClient = new CockpitWebChromeClient();
+    private static final CockpitWebViewClient sWebViewClient = new CockpitWebViewClient();
+    private static final CockpitJsBridge sBridge = new CockpitJsBridge();
     public static volatile MainActivity sActiveInstance;
     public static volatile boolean sRestoreScheduled = false;
 
@@ -80,39 +78,39 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
     private long mStartupStartMs;
     private boolean mFinishedWhileForeground = false;
     private WebView mWebView;
-    private CanBusClient mCanBusClient;
-    private ShineWaveEngine mShineWave;
+    CockpitPager mPager;
+    WidgetPageManager mWidgetMgr;
+    private View mAddFab;
+    private int mLastPageType = CockpitPager.TYPE_MAIN_3D;
+    final TitanBuiltInWidgetView.LiveSnapshot mTitanSnapshot = new TitanBuiltInWidgetView.LiveSnapshot();
 
-    private final Handler mHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService mNetExecutor = Executors.newCachedThreadPool();
-    private final ScheduledExecutorService mTelemetryExecutor = Executors.newSingleThreadScheduledExecutor();
-
-    private final AudioSpectrumAnalyzer mAudioAnalyzer = new AudioSpectrumAnalyzer();
-    private final AppRepository mAppRepo = new AppRepository();
-    private TripComputer mTrip;
+    CanBusClient mCanBusClient;
+    ShineWaveEngine mShineWave;
+    TelemetryCoordinator mTelemetry;
     private SteeringWheelKeyHandler mSwcHandler;
 
-    private volatile boolean mIsForeground = true;
-    private volatile int mLastAvmState = -1;
-    private volatile long mLastTimeGuardCheckMs = 0L;
-    private int mSimSpeed = 0;
-    private boolean mSpeedIncreasing = true;
-    private double mLastSentFuelRemain = -1.0;
-    private int mLastSentFuelPct = -1;
-    private String mLastFastSig = "";
-    private FuelWarningMonitor mFuelWarning;
-    private TyreWarningMonitor mTyreWarning;
-    private final SpeedAlertMonitor mSpeedAlert = new SpeedAlertMonitor();
-    private long mLastBackgroundSpeedCheckMs = 0L;
-    private long mLastBackgroundFuelCheckMs = 0L;
-    private Dialog mFuelWarningDialog;
-    private FuelWarningVoice mFuelVoice;
-    /** How long the low-fuel popup stays on screen if OK is not pressed. */
-    private static final long FUEL_POPUP_AUTO_CLOSE_MS = 20000L;
-    /** While another app (e.g. Maps) is on screen, check the fuel this often. */
-    private static final long BACKGROUND_FUEL_CHECK_MS = 15000L;
-    private long mLastFullTelemetryMs = 0L;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    final AudioSpectrumAnalyzer mAudioAnalyzer = new AudioSpectrumAnalyzer();
+    final AppRepository mAppRepo = new AppRepository();
+    final SettingsBackupController mBackupCtrl = new SettingsBackupController();
+
+    volatile boolean mIsForeground = true;
+    volatile String mCachedConnectivityJson = "{\"bluetooth\":false,\"wifi\":false,\"cellular\":false}";
+    volatile String mCachedBtDetailsJson = "{\"enabled\":true,\"connected\":false,\"pairedDevices\":[]}";
+
+    final SettingsBackupController.Callback mBackupCallback = new SettingsBackupController.Callback() {
+        @Override
+        public void onBackupResult(boolean ok, String where) {
+            evalWebViewJs("if (typeof window.onSettingsBackupResult === 'function') { window.onSettingsBackupResult("
+                    + ok + ", " + JSONObject.quote(where == null ? "" : where) + "); }");
+        }
+
+        @Override
+        public void onRestoreFile(String text) {
+            evalWebViewJs("if (typeof window.onSettingsRestoreFile === 'function') { window.onSettingsRestoreFile("
+                    + (text == null ? "null" : JSONObject.quote(text)) + "); }");
+        }
+    };
 
     private final BroadcastReceiver mCar3DFreezeReceiver = new BroadcastReceiver() {
         @Override
@@ -130,19 +128,30 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         }
     };
 
-    private final Runnable mClockSyncPushRunnable = new Runnable() {
+    final Runnable mClockSyncPushRunnable = new Runnable() {
         @Override
         public void run() {
-            evalWebViewJs("if (typeof window.onNativeClockSync === 'function') { window.onNativeClockSync(" + OfflineTimeKeeper.getClockSyncJson(MainActivity.this) + "); }");
+            evalWebViewJs("if (typeof window.onNativeClockSync === 'function') { window.onNativeClockSync("
+                    + OfflineTimeKeeper.getClockSyncJson(MainActivity.this) + "); }");
         }
     };
 
     private final BroadcastReceiver mConnectivityReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            evalWebViewJs("window.syncConnectivityFromAndroid && window.syncConnectivityFromAndroid();");
-            OfflineTimeKeeper.enforceTimeZoneAndClock(MainActivity.this, "connectivity", mClockSyncPushRunnable);
-            com.dongfeng.shinecockpit.diagnostics.DiagnosticsManager.onNetworkAvailable(context);
+            final String action = (intent != null) ? intent.getAction() : null;
+            final Context appCtx = getApplicationContext();
+            refreshAndPushConnectivityAsync();
+            if (action != null && action.startsWith("android.bluetooth.")) {
+                refreshBluetoothDetailsAsync(true);
+            }
+            AppExecutors.get().ioExecutor().execute(new Runnable() {
+                @Override
+                public void run() {
+                    OfflineTimeKeeper.enforceTimeZoneAndClock(appCtx, "connectivity", mClockSyncPushRunnable);
+                    com.dongfeng.shinecockpit.diagnostics.DiagnosticsManager.onNetworkAvailable(appCtx);
+                }
+            });
         }
     };
 
@@ -160,6 +169,37 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             if (intent != null && mShineWave != null) {
                 mShineWave.onSystemMediaSessionUpdated();
             }
+        }
+    };
+
+    private final Runnable mPackageRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            final Context appCtx = getApplicationContext();
+            AppExecutors.get().ioExecutor().execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        mAppRepo.getInstalledAppsJson(appCtx);
+                    } catch (Exception ignored) {}
+                    evalWebViewJs("if (typeof window.onInstalledAppsChanged === 'function') { window.onInstalledAppsChanged(); }");
+                }
+            });
+            if (mWidgetMgr != null) {
+                mWidgetMgr.refreshActivePage();
+            }
+        }
+    };
+
+    private final BroadcastReceiver mPackageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String pkg = (intent.getData() != null) ? intent.getData().getSchemeSpecificPart() : null;
+            AppIconCache.invalidate(pkg);
+            mAppRepo.clearCache();
+            mHandler.removeCallbacks(mPackageRefreshRunnable);
+            mHandler.postDelayed(mPackageRefreshRunnable, 350L);
         }
     };
 
@@ -198,21 +238,8 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         mStartupStartMs = SystemClock.elapsedRealtime();
         Log.i(TAG, "Startup: onCreate started");
 
-        LauncherWatchdog.install(this, mHandler);
-        try {
-            DiagnosticsManager.init(this);
-        } catch (Throwable t) {
-            android.util.Log.w("DongfengCockpit", "DiagnosticsManager init failed: " + t.getMessage());
-        }
-        OfflineTimeKeeper.enforceTimeZoneAndClock(this, "onCreate", mClockSyncPushRunnable);
-        mHandler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                GitHubUpdateChecker.checkForUpdates(MainActivity.this, true);
-            }
-        }, 10000L);
-
-        checkAndRequestAppPermissions();
+        LauncherWatchdog.install(this, AppExecutors.get().mainHandler());
+        FluentTheme.init(this);
 
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -223,32 +250,34 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        long canInitStartMs = SystemClock.elapsedRealtime();
-        mCanBusClient = new CanBusClient(this);
-        mFuelWarning = new FuelWarningMonitor(getSharedPreferences(PREF_HUB, MODE_PRIVATE));
-        mTyreWarning = new TyreWarningMonitor(getSharedPreferences(PREF_HUB, MODE_PRIVATE));
-        Log.i(TAG, "Startup: CAN client initialized in " + (SystemClock.elapsedRealtime() - canInitStartMs)
-                + "ms; connected=" + mCanBusClient.isConnected());
+        final Context appCtx = getApplicationContext();
+        mCanBusClient = new CanBusClient(appCtx, false);
+        mTelemetry = new TelemetryCoordinator(appCtx, mCanBusClient, mClockSyncPushRunnable);
 
-        mSwcHandler = new SteeringWheelKeyHandler(this, new SteeringWheelKeyHandler.HostCallback() {
+        mSwcHandler = new SteeringWheelKeyHandler(appCtx, new SteeringWheelKeyHandler.HostCallback() {
             @Override
             public ShineWaveEngine getShineWaveEngine() {
-                return mShineWave;
+                MainActivity act = MainActivity.getActiveInstance();
+                return act != null ? act.mShineWave : null;
             }
 
             @Override
             public void evaluateJs(String script) {
-                evalWebViewJs(script);
+                MainActivity act = MainActivity.getActiveInstance();
+                if (act != null) act.evalWebViewJs(script);
+            }
+
+            @Override
+            public boolean isAvmOverlayActive() {
+                MainActivity act = MainActivity.getActiveInstance();
+                if (act != null && act.isAvmActive()) return true;
+                CanBusClient can = (act != null) ? act.mCanBusClient : mCanBusClient;
+                return can != null && can.getCachedAvmState() > 0;
             }
         });
 
-        startTelemetryLoop();
-        startTripLoop();
-        SystemControlHelper.ensureNotificationListenerAccess(this);
-        CockpitMediaListenerService.setListener(this);
-        startShineWaveEngine();
-        mSwcHandler.registerQingganKeys();
-        registerReceivers();
+        sBridge.setHost(this);
+        sWebViewClient.setHost(this);
 
         if (sSharedWebView != null) {
             if (sWebViewContext != null) {
@@ -260,26 +289,338 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 prevParent.removeView(sSharedWebView);
             }
             mWebView = sSharedWebView;
-            root.addView(mWebView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
+            buildCockpitPager(root);
             setContentView(root);
+            mPager.setCurrentItem(mWidgetMgr.getHomeIndex(), false);
             hideSystemUI();
             Log.i(TAG, "Startup: Reattached warm sSharedWebView in 0ms (3D WebGL context preserved)");
-            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
-            pushShineWaveState();
+            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
         } else {
-            sWebViewContext = new android.content.MutableContextWrapper(getApplicationContext());
+            sWebViewContext = new android.content.MutableContextWrapper(appCtx);
             sWebViewContext.setBaseContext(this);
             sSharedWebView = new WebView(sWebViewContext);
             mWebView = sSharedWebView;
-            root.addView(mWebView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
+            buildCockpitPager(root);
             setContentView(root);
+            mPager.setCurrentItem(mWidgetMgr.getHomeIndex(), false);
             hideSystemUI();
             setupWebView();
         }
+
+        registerReceivers();
+        CockpitMediaListenerService.setListener(this);
+        mTelemetry.start();
+        checkAndRequestAppPermissions();
+
+        mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing()) return;
+                startShineWaveEngine();
+                pushShineWaveState();
+                if (mSwcHandler != null) mSwcHandler.registerQingganKeys();
+            }
+        });
+
+        mHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                GitHubUpdateChecker.checkForUpdates(appCtx, true);
+            }
+        }, 10000L);
+
+        AppExecutors.get().ioExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    DiagnosticsManager.init(appCtx);
+                } catch (Throwable t) {
+                    Log.w(TAG, "DiagnosticsManager init failed: " + t.getMessage());
+                }
+                if (mCanBusClient != null) mCanBusClient.connectAsync();
+                OfflineTimeKeeper.enforceTimeZoneAndClock(appCtx, "onCreate", mClockSyncPushRunnable);
+                SystemControlHelper.ensureNotificationListenerAccess(appCtx);
+                try {
+                    mAppRepo.getInstalledAppsJson(appCtx);
+                } catch (Exception ignored) {}
+                refreshConnectivityCacheSync(true);
+                refreshBluetoothCacheSync(false);
+            }
+        });
+    }
+
+    boolean is3DPageActive() {
+        return mPager == null || mPager.getPageType(mPager.getCurrentItem()) == CockpitPager.TYPE_MAIN_3D;
+    }
+
+    boolean isAvmActive() {
+        return mTelemetry != null && mTelemetry.isAvmActive();
+    }
+
+    boolean hasWebView() {
+        return mWebView != null;
+    }
+
+    private final TitanBuiltInWidgetView.ActionHost mTitanActionHost = new TitanBuiltInWidgetView.ActionHost() {
+        @Override public void onWidgetOpenTrunk() {
+            if (mCanBusClient != null) mCanBusClient.dispatchCommand("TRUNK", 1);
+        }
+        @Override public void onWidgetOpenSunroof() {
+            if (mPager != null) mPager.smoothScrollTo(0);
+            evalWebViewJs("if (typeof openSunroofModal === 'function') openSunroofModal();");
+        }
+        @Override public void onWidgetOpenTpms() {
+            if (mPager != null) mPager.smoothScrollTo(0);
+            evalWebViewJs("if (typeof openTpmsModal === 'function') openTpmsModal();");
+        }
+        @Override public void onWidgetCleanRam() {
+            String res = SystemControlHelper.cleanMemory(MainActivity.this);
+            try {
+                JSONObject obj = new JSONObject(res);
+                long avail = obj.optLong("availMb", 0);
+                long total = obj.optLong("totalMb", 0);
+                long freed = obj.optLong("freedMb", 0);
+                if (total > 0) {
+                    mTitanSnapshot.ramSummary = String.format(java.util.Locale.US, "%.1f / %.1f GB", avail / 1024f, total / 1024f);
+                    if (mWidgetMgr != null) mWidgetMgr.updateTitanWidgets(mTitanSnapshot);
+                }
+                String msg = FluentTheme.isRtl()
+                        ? ("\u2713 تم تنظيف " + freed + " ميجا • المتاح " + mTitanSnapshot.ramSummary)
+                        : ("\u2713 Cleaned " + freed + " MB • Free " + mTitanSnapshot.ramSummary);
+                Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) {}
+        }
+        @Override public void onWidgetMediaCommand(String cmd) {
+            if (mShineWave != null) mShineWave.handleCommand(cmd);
+        }
+        @Override public void onWidgetOpenTrip() {
+            if (mPager != null) mPager.smoothScrollTo(0);
+            evalWebViewJs("if (typeof window.openTripModal === 'function') window.openTripModal();");
+        }
+        @Override public void onWidgetOpenWeather() {
+            if (mPager != null) mPager.smoothScrollTo(0);
+            evalWebViewJs("if (typeof window.openWeatherForecastModal === 'function') window.openWeatherForecastModal();");
+        }
+    };
+
+    private void buildCockpitPager(FrameLayout root) {
+        mWidgetMgr = new WidgetPageManager(this);
+        mWidgetMgr.setTitanActionHost(mTitanActionHost);
+        mWidgetMgr.setListener(new WidgetPageManager.Listener() {
+            @Override public void onPagingLocked(boolean locked) { if (mPager != null) mPager.setPagingEnabled(!locked); }
+            @Override public void onRequestAddMenu(int pageIndex) { if (mPager != null && mPager.getCurrentItem() == pageIndex) showAddMenu(); }
+            @Override public void onRequestPageManager() { showPageManager(); }
+        });
+        mPager = new CockpitPager(this);
+        mPager.addPage(mWebView, CockpitPager.TYPE_MAIN_3D, 0);
+        for (int i = 1; i < mWidgetMgr.getPageCount(); i++) {
+            View pv = mWidgetMgr.createPageView(i);
+            mPager.addPage(pv, CockpitPager.TYPE_WIDGET, mWidgetMgr.getPageId(i));
+        }
+        mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+        mPager.setCurrentItem(mWidgetMgr.getActiveIndex(), false);
+        mPager.setOnPageChangeListener(new CockpitPager.OnPageChangeListener() {
+            @Override public void onPageSelected(int index, int type) { onCockpitPageSelected(index, type); }
+        });
+        mPager.setOnPageBarActionListener(new CockpitPager.OnPageBarActionListener() {
+            @Override public void onSetHome() { setCurrentPageAsDefault(); }
+            @Override public void onAddPage() { addNewWidgetPage(); }
+            @Override public void onDeletePage() {
+                if (mPager != null) confirmDeletePage(mPager.getCurrentItem());
+            }
+        });
+        mPager.setOnPageManagerClick(new Runnable() {
+            @Override public void run() { showPageManager(); }
+        });
+        root.addView(mPager, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        android.widget.TextView fab = new android.widget.TextView(this);
+        fab.setText("+");
+        fab.setTextColor(android.graphics.Color.WHITE);
+        fab.setTextSize(26f);
+        fab.setGravity(android.view.Gravity.CENTER);
+        fab.setBackground(DarkPanel.rounded(this, android.graphics.Color.parseColor("#B0102026"), 26, android.graphics.Color.parseColor("#66FFFFFF")));
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAddMenu(); }
+        });
+        int fabSz = CockpitLayout.dp(this, 52);
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(fabSz, fabSz);
+        flp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.END;
+        flp.rightMargin = CockpitLayout.dp(this, 18);
+        flp.bottomMargin = CockpitLayout.effectiveBottomInset(this) + CockpitLayout.dp(this, 62);
+        fab.setVisibility(View.GONE);
+        root.addView(fab, flp);
+        mAddFab = fab;
+    }
+
+    private void onCockpitPageSelected(int index, int type) {
+        mLastPageType = type;
+        if (mWidgetMgr != null) mWidgetMgr.setActivePage(index);
+        boolean is3d = (type == CockpitPager.TYPE_MAIN_3D);
+        if (mAddFab != null) mAddFab.setVisibility(View.GONE);
+        evalWebViewJs("if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3d || !mIsForeground) + "); }");
+        if (!is3d && mWidgetMgr != null) {
+            if (mTelemetry != null) mTitanSnapshot.tripJson = mTelemetry.getTripJson();
+            mWidgetMgr.updateTitanWidgets(mTitanSnapshot);
+        }
+    }
+
+    private void setCurrentPageAsDefault() {
+        if (mPager == null || mWidgetMgr == null) return;
+        int cur = mPager.getCurrentItem();
+        mWidgetMgr.setHomeIndex(cur);
+        mPager.setHomeIndex(cur);
+        mPager.invalidate();
+        Toast.makeText(this, FluentTheme.t("default_updated"), Toast.LENGTH_SHORT).show();
+        evalWebViewJs("if (typeof window.refreshWidgetPagesUi === 'function') window.refreshWidgetPagesUi();");
+    }
+
+    private void addNewWidgetPage() {
+        if (mPager == null || mWidgetMgr == null) return;
+        if (!mWidgetMgr.canAddPage()) {
+            Toast.makeText(this, FluentTheme.t("max_pages"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int newIdx = mWidgetMgr.addPage();
+        if (newIdx <= 0) return;
+        View pv = mWidgetMgr.createPageView(newIdx);
+        mPager.addPage(pv, CockpitPager.TYPE_WIDGET, mWidgetMgr.getPageId(newIdx));
+        mPager.smoothScrollTo(newIdx);
+        mPager.invalidate();
+        evalWebViewJs("if (typeof window.refreshWidgetPagesUi === 'function') window.refreshWidgetPagesUi();");
+    }
+
+    private void showPageManager() {
+        if (mPager == null || mWidgetMgr == null) return;
+        final int cur = mPager.getCurrentItem();
+        boolean is3d = (cur == 0);
+        String title = is3d ? FluentTheme.t("page_3d_title") : (FluentTheme.t("page_widget_n") + cur);
+        PageManagerBar.show(this, title, mWidgetMgr.canAddPage(), cur == mWidgetMgr.getHomeIndex(), !is3d,
+                new PageManagerBar.Listener() {
+                    @Override public void onAddPage() { addNewWidgetPage(); }
+                    @Override public void onSetHome() { setCurrentPageAsDefault(); }
+                    @Override public void onDeletePage() { confirmDeletePage(cur); }
+                });
+    }
+
+    private void showAddMenu() {
+        if (mWidgetMgr == null) return;
+        if (mWidgetMgr.isLayoutLocked()) {
+            Toast.makeText(this, FluentTheme.t("layout_locked"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AddMenuDialog.show(this, new AddMenuDialog.Listener() {
+            @Override public void onAddTitanWidget() {
+                TitanWidgetPickerDialog.show(MainActivity.this, new TitanWidgetPickerDialog.Listener() {
+                    @Override public void onPicked(String widgetType, int colSpan, int rowSpan) {
+                        if (mWidgetMgr != null) {
+                            if (mTelemetry != null) mTitanSnapshot.tripJson = mTelemetry.getTripJson();
+                            mWidgetMgr.addTitanWidget(widgetType, colSpan, rowSpan);
+                            mWidgetMgr.updateTitanWidgets(mTitanSnapshot);
+                        }
+                    }
+                });
+            }
+            @Override public void onAddWidget() {
+                WidgetPickerDialog.show(MainActivity.this,
+                        android.appwidget.AppWidgetManager.getInstance(getApplicationContext()),
+                        new WidgetPickerDialog.Listener() {
+                            @Override public void onPicked(String provider) {
+                                if (mWidgetMgr != null && provider != null && !provider.isEmpty()) {
+                                    mWidgetMgr.addWidget(provider);
+                                }
+                            }
+                        });
+            }
+            @Override public void onAddApp() {
+                AppPickerDialog.show(MainActivity.this, true, null, new AppPickerDialog.Listener() {
+                    @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> entries) {
+                        if (mWidgetMgr == null || entries == null) return;
+                        for (int i = 0; i < entries.size(); i++) {
+                            GridItem.FolderApp e = entries.get(i);
+                            mWidgetMgr.addApp(e.packageName, e.activityName, e.label);
+                        }
+                    }
+                });
+            }
+            @Override public void onNewFolder() {
+                AppPickerDialog.show(MainActivity.this, true, null, new AppPickerDialog.Listener() {
+                    @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> entries) {
+                        if (mWidgetMgr == null || entries == null || entries.isEmpty()) return;
+                        mWidgetMgr.createFolder(FluentTheme.t("folder"), entries);
+                    }
+                });
+            }
+        });
+    }
+
+    private void confirmDeletePage(final int index) {
+        if (index <= 0 || mPager == null || index >= mPager.getPageCount()) return;
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        android.widget.LinearLayout panel = DarkPanel.panel(this);
+        panel.addView(DarkPanel.title(this, FluentTheme.t("delete_page_title")));
+
+        android.widget.TextView msg = new android.widget.TextView(this);
+        msg.setText(FluentTheme.t("delete_page_msg"));
+        msg.setTextColor(FluentTheme.textDim());
+        msg.setTextSize(14f);
+        msg.setPadding(CockpitLayout.dp(this, 4), 0, CockpitLayout.dp(this, 4), CockpitLayout.dp(this, 14));
+        panel.addView(msg);
+
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        FluentTheme.applyDirection(row);
+
+        android.widget.TextView cancel = new android.widget.TextView(this);
+        cancel.setText(FluentTheme.t("cancel"));
+        cancel.setTextColor(FluentTheme.text());
+        cancel.setTextSize(15f);
+        cancel.setGravity(android.view.Gravity.CENTER);
+        cancel.setBackground(FluentTheme.interactiveSurface(this, FluentTheme.bgRow(),
+                FluentTheme.RADIUS_CONTROL, FluentTheme.border()));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); }
+        });
+        android.widget.LinearLayout.LayoutParams clp = new android.widget.LinearLayout.LayoutParams(
+                0, CockpitLayout.dp(this, 50), 1f);
+        clp.setMarginEnd(CockpitLayout.dp(this, 10));
+        row.addView(cancel, clp);
+
+        android.widget.TextView del = new android.widget.TextView(this);
+        del.setText(FluentTheme.t("delete"));
+        del.setTextColor(android.graphics.Color.WHITE);
+        del.setTextSize(15f);
+        del.setGravity(android.view.Gravity.CENTER);
+        del.setBackground(FluentTheme.interactiveSurface(this, FluentTheme.danger(),
+                FluentTheme.RADIUS_CONTROL, 0));
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                deletePageAt(index);
+            }
+        });
+        row.addView(del, new android.widget.LinearLayout.LayoutParams(
+                0, CockpitLayout.dp(this, 50), 1f));
+
+        panel.addView(row, new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        holder[0] = DarkPanel.show(this, panel, true);
+    }
+
+    private void deletePageAt(int index) {
+        if (mPager == null || mWidgetMgr == null) return;
+        if (index <= 0 || index >= mPager.getPageCount()) return;
+        if (!mWidgetMgr.removePage(index)) return;
+        mPager.removePageAt(index);
+        mPager.setHomeIndex(mWidgetMgr.getHomeIndex());
+        if (mPager.getCurrentItem() >= mPager.getPageCount()) {
+            mPager.setCurrentItem(mPager.getPageCount() - 1, false);
+        }
+        mWidgetMgr.setActivePage(mPager.getCurrentItem());
+        mPager.invalidate();
+        Toast.makeText(this, FluentTheme.t("page_deleted"), Toast.LENGTH_SHORT).show();
+        evalWebViewJs("if (typeof window.refreshWidgetPagesUi === 'function') window.refreshWidgetPagesUi();");
     }
 
     private void startShineWaveEngine() {
@@ -336,6 +677,15 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         } catch (Throwable t) {
             Log.w(TAG, "registerMediaReceivers failed: " + t.getMessage());
         }
+
+        try {
+            IntentFilter pkgFilter = new IntentFilter();
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+            pkgFilter.addDataScheme("package");
+            registerReceiver(mPackageReceiver, pkgFilter);
+        } catch (Throwable ignored) {}
     }
 
     private void unregisterReceiverSafe(BroadcastReceiver receiver) {
@@ -344,8 +694,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         } catch (Exception ignored) {}
     }
 
-    /** Small HTTPS GET for the weather card only (Open-Meteo addresses built in the methods above). */
-    private static String weatherHttpGet(String url) {
+    static String weatherHttpGet(String url) {
         java.net.HttpURLConnection c = null;
         try {
             c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
@@ -387,15 +736,132 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         }
     }
 
-    private void pushShineWaveState() {
+    void pushShineWaveState() {
         if (mShineWave == null || mWebView == null) return;
         final JSONObject json = mShineWave.getCurrentStateJson();
+        try {
+            mTitanSnapshot.mediaTitle = json.optString("title", "Shine Wave");
+            mTitanSnapshot.mediaSource = json.optString("sourceLabel", json.optString("source", "SHINE WAVE"));
+            mTitanSnapshot.mediaPlaying = json.optBoolean("isPlaying", false);
+            if (mWidgetMgr != null) {
+                mHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (mWidgetMgr != null) mWidgetMgr.updateTitanWidgets(mTitanSnapshot);
+                    }
+                });
+            }
+        } catch (Throwable ignored) {}
         evalWebViewJs("if (typeof window.onShineWaveState === 'function') { window.onShineWaveState(" + json.toString() + "); }");
     }
 
-    private void evalSwJsCallback(final String fnName, final String jsonPayload) {
+    void evalSwJsCallback(final String fnName, final String jsonPayload) {
         if (mWebView == null || jsonPayload == null) return;
         evalWebViewJs("if (typeof window." + fnName + " === 'function') { window." + fnName + "(" + jsonPayload + "); }");
+    }
+
+    void pushHeadlightsStateToWebView(boolean on) {
+        evalWebViewJs("if (typeof window.onAutoHeadlightTheme === 'function') window.onAutoHeadlightTheme(" + on + ");");
+    }
+
+    void onTelemetryFrame(final String teleStr, final String tripJson) {
+        evalWebViewJs("if (typeof window.onCanTelemetry === 'function') window.onCanTelemetry(" + teleStr + ");");
+        try {
+            JSONObject d = new JSONObject(teleStr);
+            if (d.has("fuelPct")) mTitanSnapshot.fuelPct = d.optInt("fuelPct", mTitanSnapshot.fuelPct);
+            if (d.has("fuelRemain")) mTitanSnapshot.fuelLiters = (float) d.optDouble("fuelRemain", mTitanSnapshot.fuelLiters);
+            if (d.has("range")) mTitanSnapshot.rangeKm = d.optInt("range", mTitanSnapshot.rangeKm);
+            if (d.has("instFuel")) mTitanSnapshot.instFuel = (float) d.optDouble("instFuel", mTitanSnapshot.instFuel);
+            if (d.has("avgFuel")) mTitanSnapshot.avgFuel = (float) d.optDouble("avgFuel", mTitanSnapshot.avgFuel);
+            if (d.has("coolant")) mTitanSnapshot.coolantC = d.optInt("coolant", mTitanSnapshot.coolantC);
+            if (d.has("gear")) mTitanSnapshot.gear = d.optString("gear", mTitanSnapshot.gear);
+            JSONObject tpms = d.optJSONObject("tpms");
+            if (tpms != null) {
+                mTitanSnapshot.tpmsWarn = tpms.optBoolean("systemWarn", false)
+                        || tpms.optBoolean("fl", false) || tpms.optBoolean("fr", false)
+                        || tpms.optBoolean("rl", false) || tpms.optBoolean("rr", false);
+            }
+            JSONObject doors = d.optJSONObject("doors");
+            if (doors != null) {
+                mTitanSnapshot.anyDoorOpen = doors.optBoolean("fl", false) || doors.optBoolean("fr", false)
+                        || doors.optBoolean("rl", false) || doors.optBoolean("rr", false)
+                        || doors.optBoolean("trunk", false);
+            }
+            JSONObject lights = d.optJSONObject("lights");
+            if (lights != null) {
+                boolean hl = lights.optBoolean("lowBeam", false)
+                        || lights.optBoolean("posLight", false)
+                        || lights.optBoolean("position", false)
+                        || lights.optBoolean("highBeam", false)
+                        || lights.optBoolean("main", false);
+                boolean prevHl = FluentTheme.isHeadlightsOn();
+                final boolean hlChanged = (hl != prevHl);
+                final boolean themeFlipped = FluentTheme.setHeadlightsOn(hl);
+                if (hlChanged) {
+                    Log.i(TAG, "Lights changed: lowBeam=" + lights.optBoolean("lowBeam", false)
+                            + " posLight=" + lights.optBoolean("posLight", false)
+                            + " position=" + lights.optBoolean("position", false)
+                            + " highBeam=" + lights.optBoolean("highBeam", false)
+                            + " main=" + lights.optBoolean("main", false)
+                            + " -> darkInAuto=" + hl);
+                }
+                if (hlChanged || themeFlipped) {
+                    pushHeadlightsStateToWebView(hl);
+                    mHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (mWidgetMgr != null) {
+                                mWidgetMgr.refreshBackdrops();
+                                if (themeFlipped) mWidgetMgr.refreshTitanWidgetsTheme(mTitanSnapshot);
+                            }
+                            if (mPager != null) mPager.invalidate();
+                        }
+                    });
+                }
+            }
+            if (tripJson != null) mTitanSnapshot.tripJson = tripJson;
+            if (mWidgetMgr != null && !is3DPageActive()) {
+                mHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (mWidgetMgr != null) mWidgetMgr.updateTitanWidgets(mTitanSnapshot);
+                    }
+                });
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void applyAvmOverlayStateToWebView(final boolean active) {
+        mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                final boolean curActive = isAvmActive();
+                String js = "window.__avmOverlayActive = " + curActive + "; "
+                        + "if (typeof window.setCameraOverlayActive === 'function') { window.setCameraOverlayActive(" + curActive + "); } "
+                        + "if (!" + curActive + " && " + mIsForeground + " && typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive()) + "); }";
+                if (curActive) {
+                    mAudioAnalyzer.release();
+                    if (mWidgetMgr != null) mWidgetMgr.onActivityPause();
+                    if (mWebView != null) {
+                        mWebView.evaluateJavascript(js, new ValueCallback<String>() {
+                            @Override
+                            public void onReceiveValue(String value) {
+                                if (isAvmActive() && mWebView != null) {
+                                    mWebView.onPause();
+                                }
+                            }
+                        });
+                    }
+                } else {
+                    if (mIsForeground && mWebView != null) {
+                        mWebView.onResume();
+                    }
+                    if (mIsForeground && mWidgetMgr != null) {
+                        mWidgetMgr.onActivityResume();
+                    }
+                    if (mWebView != null) {
+                        mWebView.evaluateJavascript(js, null);
+                    }
+                }
+            }
+        });
     }
 
     private void hideSystemUI() {
@@ -410,10 +876,59 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         setIntent(intent);
         if (intent != null && intent.hasCategory(Intent.CATEGORY_HOME)) {
             try {
-                sendBroadcast(new Intent("com.titan.pip.ACTION_HOME_PRESSED"));
+                if (mWidgetMgr != null) mWidgetMgr.exitEditMode();
+                if (mPager != null && mWidgetMgr != null) {
+                    int home = mWidgetMgr.getHomeIndex();
+                    mPager.smoothScrollTo(home);
+                    if (home == 0) {
+                        evalWebViewJs("if (typeof window.onLauncherHomeIntent === 'function') { window.onLauncherHomeIntent(); }");
+                    }
+                }
             } catch (Throwable ignored) {}
-            evalWebViewJs("if (typeof window.onLauncherBackPressed === 'function') { window.onLauncherBackPressed(); }");
         }
+    }
+
+    private void refreshConnectivityCacheSync(boolean pushToJs) {
+        try {
+            String json = SystemControlHelper.getConnectivityStatusJson(getApplicationContext());
+            if (json != null && !json.isEmpty()) {
+                mCachedConnectivityJson = json;
+                if (pushToJs) {
+                    evalWebViewJs("if (typeof window.__onNativeConnectivityPush === 'function') { window.__onNativeConnectivityPush(" + json + "); }");
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void refreshAndPushConnectivityAsync() {
+        AppExecutors.get().ioExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                refreshConnectivityCacheSync(true);
+            }
+        });
+    }
+
+    private void refreshBluetoothCacheSync(boolean pushToJs) {
+        try {
+            String json = SystemControlHelper.getBluetoothDetailsJson(getApplicationContext());
+            if (json != null && !json.isEmpty()) {
+                String prev = mCachedBtDetailsJson;
+                mCachedBtDetailsJson = json;
+                if (pushToJs && !json.equals(prev)) {
+                    evalWebViewJs("if (typeof window.onBluetoothDetailsPush === 'function') { window.onBluetoothDetailsPush(" + json + "); }");
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void refreshBluetoothDetailsAsync(final boolean pushToJs) {
+        AppExecutors.get().ioExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                refreshBluetoothCacheSync(pushToJs);
+            }
+        });
     }
 
     @Override
@@ -421,10 +936,31 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         super.onResume();
         mIsForeground = true;
         hideSystemUI();
-        evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
-        if (mLastAvmState >= 0) applyAvmOverlayStateToWebView(mLastAvmState != 0);
+        boolean avm = isAvmActive();
+        if (mWebView != null && !avm) {
+            mWebView.onResume();
+        }
+        if (mWidgetMgr != null && !avm) mWidgetMgr.onActivityResume();
+        evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive() || avm) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
+        if (mTelemetry != null && mTelemetry.getLastAvmState() >= 0) {
+            applyAvmOverlayStateToWebView(mTelemetry.getLastAvmState() != 0);
+        }
         pushShineWaveState();
+        refreshAndPushConnectivityAsync();
         mClockSyncPushRunnable.run();
+
+        try {
+            pushHeadlightsStateToWebView(FluentTheme.isHeadlightsOn());
+            mHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (mWidgetMgr != null) {
+                        mWidgetMgr.refreshBackdrops();
+                        mWidgetMgr.refreshTitanWidgetsTheme(mTitanSnapshot);
+                    }
+                    if (mPager != null) mPager.invalidate();
+                }
+            });
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -432,6 +968,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         super.onPause();
         boolean wasFg = mIsForeground;
         mIsForeground = false;
+        if (mWidgetMgr != null) mWidgetMgr.onActivityPause();
         if (wasFg && isFinishing()) {
             mFinishedWhileForeground = true;
             Log.i(TAG, "Detected task clear while launcher in foreground; scheduling instant warm restore");
@@ -440,6 +977,33 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         if (!mFinishedWhileForeground) {
             evalWebViewJs("if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(true); }");
         }
+        if (mWebView != null) {
+            mWebView.onPause();
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        AppIconCache.trimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            mAppRepo.clearCache();
+            if (mShineWave != null) mShineWave.onTrimMemory(level);
+        }
+        if (((level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+                && !mIsForeground && mWebView != null) {
+            try {
+                mWebView.clearCache(false);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
     }
 
     @Override
@@ -447,12 +1011,20 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemUI();
-            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
+            evalWebViewJs("window.__cockpitPaused = false; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!is3DPageActive() || isAvmActive()) + "); } if (typeof window.forceWakeAndRender3D === 'function') { window.forceWakeAndRender3D(); }");
         }
     }
 
     @Override
     public void onBackPressed() {
+        if (mWidgetMgr != null && mWidgetMgr.isEditing()) {
+            mWidgetMgr.exitEditMode();
+            return;
+        }
+        if (mPager != null && mWidgetMgr != null && mPager.getCurrentItem() != mWidgetMgr.getHomeIndex()) {
+            mPager.smoothScrollTo(mWidgetMgr.getHomeIndex());
+            return;
+        }
         evalWebViewJs("if (typeof window.onLauncherBackPressed === 'function') { window.onLauncherBackPressed(); }");
     }
 
@@ -484,6 +1056,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
 
     @Override
     public void onRadarbotAlert(final String alertType, final int speedLimit, final int distanceMeters) {
+        if (mTelemetry != null && speedLimit > 0) {
+            mTelemetry.onRadarSpeedLimit(speedLimit, SystemClock.elapsedRealtime());
+        }
         try {
             JSONObject json = new JSONObject();
             json.put("alert", alertType);
@@ -502,8 +1077,99 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         return false;
     }
 
+    private static final class CockpitWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage cm) {
+            if (cm == null) return true;
+            String msg = cm.message() + " -- line " + cm.lineNumber() + " of " + cm.sourceId();
+            ConsoleMessage.MessageLevel level = cm.messageLevel();
+            if (level == ConsoleMessage.MessageLevel.ERROR) {
+                Log.e("WebConsole", msg);
+            } else if (level == ConsoleMessage.MessageLevel.WARNING) {
+                Log.w("WebConsole", msg);
+            } else {
+                Log.d("WebConsole", msg);
+            }
+            return true;
+        }
+    }
+
+    private static final class CockpitWebViewClient extends WebViewClient {
+        private volatile WeakReference<MainActivity> mHostRef = new WeakReference<MainActivity>(null);
+
+        void setHost(MainActivity act) {
+            mHostRef = new WeakReference<MainActivity>(act);
+        }
+
+        private MainActivity resolveHost() {
+            MainActivity act = sActiveInstance;
+            return act != null ? act : mHostRef.get();
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return !isLauncherOwnPage(url);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return !isLauncherOwnPage(request != null && request.getUrl() != null ? request.getUrl().toString() : null);
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            boolean didCrash = (detail != null && detail.didCrash());
+            Log.e(TAG, "WebViewClient.onRenderProcessGone: didCrash=" + didCrash);
+            sSharedWebView = null;
+            sWebViewContext = null;
+            MainActivity act = resolveHost();
+            Context recoveryCtx = (act != null) ? act : view.getContext().getApplicationContext();
+            LauncherWatchdog.handleFatalCrashAndRecovery(recoveryCtx, "RenderProcessGone (didCrash=" + didCrash + ")");
+            return true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            final MainActivity act = resolveHost();
+            if (act == null || act.isFinishing()) return;
+            Log.i(TAG, "Startup: WebView page finished at " + (SystemClock.elapsedRealtime() - act.mStartupStartMs) + "ms");
+            boolean paused = !act.mIsForeground || act.isAvmActive();
+            view.evaluateJavascript("window.__cockpitPaused = " + paused + "; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (paused || !act.is3DPageActive()) + "); }", null);
+            try {
+                float scale = act.getResources().getDisplayMetrics().widthPixels / 960f;
+                int cssPx = Math.round(CockpitLayout.RESERVED_BOTTOM_PX / Math.max(0.1f, scale));
+                view.evaluateJavascript("if (typeof window.setReservedBottomCss === 'function') { window.setReservedBottomCss(" + cssPx + "); }", null);
+            } catch (Throwable ignored) {}
+            if (act.mTelemetry != null && act.mTelemetry.getLastAvmState() >= 0) {
+                act.applyAvmOverlayStateToWebView(act.mTelemetry.getLastAvmState() != 0);
+            }
+            act.pushShineWaveState();
+            act.mHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!act.isFinishing()) act.pushShineWaveState();
+                }
+            }, 800L);
+            act.mHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!act.isFinishing()) act.pushShineWaveState();
+                }
+            }, 2500L);
+            act.mClockSyncPushRunnable.run();
+            act.refreshAndPushConnectivityAsync();
+            try {
+                String s = act.getSharedPreferences(PREF_HUB, Context.MODE_PRIVATE).getString("user_settings", "");
+                if (s != null && !s.isEmpty()) {
+                    String escaped = JSONObject.quote(s);
+                    view.evaluateJavascript("if (typeof applySavedSettingsJson === 'function') { applySavedSettingsJson(" + escaped + "); }", null);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Error restoring settings in onPageFinished", e);
+            }
+        }
+    }
+
     private void setupWebView() {
-        mWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         mWebView.setBackgroundColor(0xFF061014);
         WebSettings settings = mWebView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -517,69 +1183,11 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
 
-        mWebView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onConsoleMessage(ConsoleMessage cm) {
-                Log.e("WebConsole", cm.message() + " -- line " + cm.lineNumber() + " of " + cm.sourceId());
-                return true;
-            }
-        });
+        mWebView.setWebChromeClient(sWebChromeClient);
+        mWebView.setWebViewClient(sWebViewClient);
 
-        mWebView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !isLauncherOwnPage(url);
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isLauncherOwnPage(request != null && request.getUrl() != null ? request.getUrl().toString() : null);
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                boolean didCrash = (detail != null && detail.didCrash());
-                Log.e(TAG, "WebViewClient.onRenderProcessGone: didCrash=" + didCrash);
-                sSharedWebView = null;
-                sWebViewContext = null;
-                MainActivity act = sActiveInstance != null ? sActiveInstance : MainActivity.this;
-                LauncherWatchdog.handleFatalCrashAndRecovery(act, "RenderProcessGone (didCrash=" + didCrash + ")");
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                MainActivity act = sActiveInstance != null ? sActiveInstance : MainActivity.this;
-                Log.i(TAG, "Startup: WebView page finished at " + (SystemClock.elapsedRealtime() - act.mStartupStartMs) + "ms");
-                view.evaluateJavascript("window.__cockpitPaused = " + (!act.mIsForeground) + "; if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(" + (!act.mIsForeground) + "); }", null);
-                if (act.mLastAvmState >= 0) act.applyAvmOverlayStateToWebView(act.mLastAvmState != 0);
-                act.pushShineWaveState();
-                act.mClockSyncPushRunnable.run();
-                try {
-                    String s = act.getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-                    if (s != null && !s.isEmpty()) {
-                        String escaped = JSONObject.quote(s);
-                        view.evaluateJavascript("if (typeof applySavedSettingsJson === 'function') { applySavedSettingsJson(" + escaped + "); }", null);
-                    }
-                } catch (Exception e) {
-                    Log.e(TAG, "Error restoring settings in onPageFinished", e);
-                }
-            }
-        });
-
-        final AndroidBridge bridge = new AndroidBridge();
-        mWebView.addJavascriptInterface(bridge, "AndroidBridge");
-
-        final MainActivity initAct = sActiveInstance != null ? sActiveInstance : MainActivity.this;
-        initAct.mExecutor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    initAct.mAppRepo.getInstalledAppsJson(initAct);
-                } catch (Exception ignored) {}
-            }
-        });
+        sBridge.setHost(this);
+        mWebView.addJavascriptInterface(sBridge, "AndroidBridge");
 
         mWebView.loadUrl("file:///android_asset/app.html");
         Log.i(TAG, "Startup: WebView load requested at " + (SystemClock.elapsedRealtime() - mStartupStartMs) + "ms");
@@ -619,1418 +1227,262 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         }
     }
 
-    /**
-     * JavaScript Bridge exposed as window.AndroidBridge in the WebView.
-     */
-    public class AndroidBridge {
-        private MainActivity host() {
-            MainActivity act = sActiveInstance;
-            return act != null ? act : MainActivity.this;
-        }
-
-        @JavascriptInterface
-        public String getAudioVisualizerData() {
-            MainActivity h = host();
-            return h.mAudioAnalyzer.getSpectrumCsv(h.mIsForeground);
-        }
-
-        @JavascriptInterface
-        public boolean sendShineWaveCommand(final String cmd) {
-            MainActivity h = host();
-            if (h.mShineWave == null || cmd == null) return false;
-            h.mShineWave.handleCommand(cmd);
-            return true;
-        }
-
-        @JavascriptInterface
-        public void requestShineWaveState() {
-            host().pushShineWaveState();
-        }
-
-        @JavascriptInterface
-        public void cycleShineWaveRepeat() {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.handleCommand("repeat_cycle");
-        }
-
-        @JavascriptInterface
-        public void toggleShineWaveShuffle() {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.handleCommand("shuffle_toggle");
-        }
-
-        @JavascriptInterface
-        public void browseShineWaveLocal(final String folderPath, final String query, final boolean forceRescan) {
-            final MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    JSONObject data = h.mShineWave.browseLocalMusic(folderPath, query, forceRescan);
-                    h.evalSwJsCallback("onShineWaveLocalData", data.toString());
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void playShineWaveLocalTrack(final String folderPath, final String query, final String trackId) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.playLocalTrack(folderPath, query, trackId);
-        }
-
-        @JavascriptInterface
-        public void resumeShineWaveQueue(final String source) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.selectSource(AudioSourceType.fromKey(source), true);
-        }
-
-        @JavascriptInterface
-        public void requestShineWaveQueue() {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.evalSwJsCallback("onShineWaveQueueData", h.mShineWave.getActiveQueueJson().toString());
-        }
-
-        @JavascriptInterface
-        public void playShineWaveQueueIndex(final int index) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.playQueueIndex(index);
-        }
-
-        @JavascriptInterface
-        public void getShineWaveRadioState() {
-            final MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    JSONObject data = h.mShineWave.buildRadioDataJson();
-                    h.evalSwJsCallback("onShineWaveRadioData", data.toString());
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void tuneShineWaveRadio(final String band, final int freqKhz) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.tuneCarRadio(band, freqKhz);
-        }
-
-        @JavascriptInterface
-        public void selectShineWaveRadioBand(final String band) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.selectCarRadioBand(band);
-        }
-
-        @JavascriptInterface
-        public void stepShineWaveRadio(final int deltaKhz) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.stepCarRadio(deltaKhz);
-        }
-
-        @JavascriptInterface
-        public void seekShineWaveRadio(final boolean up) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.seekCarRadio(up);
-        }
-
-        @JavascriptInterface
-        public void startShineWaveRadioAutoScan() {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.startRadioAutoScan();
-        }
-
-        @JavascriptInterface
-        public void saveShineWaveRadioFavorite(final int freqKhz, final String name) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.saveCarRadioFavorite(freqKhz, name);
-            getShineWaveRadioState();
-        }
-
-        @JavascriptInterface
-        public void toggleShineWaveRadioFav(final int freqKhz, final String name) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.toggleCarRadioFavorite(freqKhz, name);
-            getShineWaveRadioState();
-        }
-
-        @JavascriptInterface
-        public void playShineWaveDab(final String mediaId) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.playDabItem(mediaId);
-        }
-
-        @JavascriptInterface
-        public void searchShineWaveInternetRadio(final String tab, final String query) {
-            final MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mNetExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    JSONObject data = h.mShineWave.queryInternetRadio(tab, query);
-                    h.evalSwJsCallback("onShineWaveInternetData", data.toString());
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void playShineWaveInternetStation(final String uuid, final String name, final String url, final String country) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.playInternetStation(uuid, name, url, country);
-        }
-
-        @JavascriptInterface
-        public void toggleShineWaveInternetFav(final String uuid, final String name, final String url,
-                                               final String country, final String tab, final String query) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.toggleInternetFavorite(uuid, name, url, country);
-            searchShineWaveInternetRadio(tab, query);
-        }
-
-        @JavascriptInterface
-        public void addShineWaveCustomStation(final String name, final String url) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.addCustomInternetStation(name, url);
-            searchShineWaveInternetRadio("custom", "");
-        }
-
-        @JavascriptInterface
-        public void getShineWaveExternalApps() {
-            final MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    JSONObject data = h.mShineWave.getExternalMediaAppsJson();
-                    h.evalSwJsCallback("onShineWaveAppsData", data.toString());
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void selectShineWaveExternalApp(final String pkg, final String label, final boolean launchNow) {
-            MainActivity h = host();
-            if (h.mShineWave == null) return;
-            h.mShineWave.selectExternalMediaApp(pkg, label, launchNow);
-            getShineWaveExternalApps();
-        }
-
-        @JavascriptInterface
-        public void openCamera360() {
-            final MainActivity h = host();
-            h.evalWebViewJs("if (typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(true); }");
-            Log.i(TAG, "openCamera360 requested from JS bridge");
-            h.mExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    if (h.mCanBusClient != null) h.mCanBusClient.openCamera360();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public boolean launchApp(final String keyOrPkg) {
-            final MainActivity h = host();
-            Log.i(TAG, "launchApp requested: " + keyOrPkg);
-            return h.mAppRepo.launchApp(h, keyOrPkg, new Runnable() {
-                @Override
-                public void run() {
-                    openCamera360();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public String getInstalledAppsJson() {
-            MainActivity h = host();
-            return h.mAppRepo.getInstalledAppsJson(h);
-        }
-
-        @JavascriptInterface
-        public String getConnectivityStatusJson() {
-            return SystemControlHelper.getConnectivityStatusJson(host());
-        }
-
-        @JavascriptInterface
-        public void openConnectivitySettings(final String type) {
-            SystemControlHelper.openConnectivitySettings(host(), type);
-        }
-
-        @JavascriptInterface
-        public void setWifiEnabled(final boolean enabled) {
-            final MainActivity h = host();
-            h.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    SystemControlHelper.setWifiEnabled(h, enabled);
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void setBluetoothEnabled(final boolean enabled) {
-            host().runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    SystemControlHelper.setBluetoothEnabled(enabled);
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public String cleanMemory() {
-            return SystemControlHelper.cleanMemory(host());
-        }
-
-        @JavascriptInterface
-        public void controlMedia(final String cmd) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.handleCommand(cmd);
-        }
-
-        @JavascriptInterface
-        public void seekMediaTo(final long targetSec) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.seekToSec(targetSec);
-        }
-
-        @JavascriptInterface
-        public void seekMediaBy(final long deltaSec) {
-            MainActivity h = host();
-            if (h.mShineWave != null) h.mShineWave.seekBySec(deltaSec);
-        }
-
-        @JavascriptInterface
-        public void dispatchSystemNav(final String action) {
-            if (action == null || action.isEmpty()) return;
-            final MainActivity h = host();
-            h.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        if ("back".equalsIgnoreCase(action)) {
-                            h.onBackPressed();
-                        } else if ("home".equalsIgnoreCase(action)) {
-                            Intent startMain = new Intent(Intent.ACTION_MAIN);
-                            startMain.addCategory(Intent.CATEGORY_HOME);
-                            startMain.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            h.startActivity(startMain);
-                        } else if ("recents".equalsIgnoreCase(action) || "tasks".equalsIgnoreCase(action)) {
-                            try {
-                                Runtime.getRuntime().exec("input keyevent 187");
-                            } catch (Exception ignored) {}
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "dispatchSystemNav error: " + action, e);
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void postCanCommand(final String command, final String dataJson) {
-            final MainActivity h = host();
-            Log.i(TAG, "postCanCommand: " + command + " data: " + dataJson);
-            try {
-                int value = 0;
-                try {
-                    value = Integer.parseInt(dataJson.trim());
-                } catch (Exception ignored) {
-                    try {
-                        JSONObject obj = new JSONObject(dataJson);
-                        if (obj.has("state")) value = obj.getInt("state");
-                    } catch (Exception ignored2) {}
-                }
-
-                final int fVal = value;
-                h.mExecutor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        int result = h.mCanBusClient.dispatchCommand(command, fVal);
-                        if ("TIRE_PRESSURE_RESET".equalsIgnoreCase(command) && h.mTyreWarning != null) {
-                            h.mTyreWarning.resetWarned();
-                        }
-                        final String message;
-                        if (result == CanBusClient.COMMAND_REFUSED_MOVING) {
-                            message = "لا يمكن فتح الشنطة أثناء سير السيارة"
-                                    + "\nTrunk can only be opened when the car is stopped";
-                        } else if (result == CanBusClient.COMMAND_REFUSED_SPEED_UNKNOWN) {
-                            message = "تعذر قراءة سرعة السيارة الآن، حاول مرة أخرى بعد لحظات"
-                                    + "\nCan't read the car's speed right now. Please try again in a moment";
-                        } else {
-                            message = null;
-                        }
-                        if (message != null) {
-                            h.runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    h.evalWebViewJs("if (typeof window.__onTrunkRefused === 'function') window.__onTrunkRefused();");
-                                    Toast.makeText(h, message, Toast.LENGTH_LONG).show();
-                                }
-                            });
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                Log.e(TAG, "Error handling CAN command", e);
-            }
-        }
-
-        @JavascriptInterface
-        public void saveSettings(final String settingsJson) {
-            try {
-                host().getSharedPreferences(PREF_HUB, MODE_PRIVATE)
-                        .edit()
-                        .putString("user_settings", settingsJson)
-                        .apply();
-            } catch (Exception e) {
-                Log.e(TAG, "Error saving settings", e);
-            }
-        }
-
-        /**
-         * "Try" button in Settings: says the low-fuel warning out loud, so the driver can hear it.
-         * Tells the page whether the words were spoken or only the chime played (no voice installed).
-         */
-        /** "Find a petrol station" button in the launcher's low-fuel popup. */
-        @JavascriptInterface
-        public void openFuelStationSearch(final String lang) {
-            final MainActivity h = host();
-            final String safeLang = ("ar".equals(lang) || "ru".equals(lang)) ? lang : "en";
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.openFuelStationSearch(safeLang);
-                }
-            });
-        }
-
-        /** "Try" button of the speed alert: plays the alert (voice or chime) for the chosen speed. */
-        @JavascriptInterface
-        public void previewSpeedAlert(final int limit, final boolean voice, final String lang) {
-            final MainActivity h = host();
-            final int safeLimit = Math.max(SpeedAlertMonitor.MIN_LIMIT, Math.min(SpeedAlertMonitor.MAX_LIMIT, limit));
-            final String safeLang = ("ar".equals(lang) || "ru".equals(lang)) ? lang : "en";
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.playSpeedAlertSound(safeLimit, safeLang, voice, voice ? new FuelWarningVoice.ResultListener() {
-                        @Override
-                        public void onResult(boolean spoken) {
-                            h.evalWebViewJs("if (typeof window.onFuelVoicePreviewResult === 'function') { window.onFuelVoicePreviewResult("
-                                    + spoken + "); }");
-                        }
-                    } : null);
-                }
-            });
-        }
-
-        /** "Try" button of the tyre warning: says an example indirect TPMS warning out loud. */
-        @JavascriptInterface
-        public void previewTyreWarningVoice(final String lang) {
-            final MainActivity h = host();
-            final String safeLang = ("ar".equals(lang) || "ru".equals(lang)) ? lang : "en";
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.speakTyreWarning(TyreWarningMonitor.SYSTEM_BIT, safeLang, new FuelWarningVoice.ResultListener() {
-                        @Override
-                        public void onResult(boolean spoken) {
-                            h.evalWebViewJs("if (typeof window.onFuelVoicePreviewResult === 'function') { window.onFuelVoicePreviewResult("
-                                    + spoken + "); }");
-                        }
-                    });
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void previewFuelWarningVoice(final boolean urgent, final int pct, final String lang) {
-            final MainActivity h = host();
-            final int safePct = Math.max(0, Math.min(100, pct));
-            final String safeLang = ("ar".equals(lang) || "ru".equals(lang)) ? lang : "en";
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.speakFuelWarning(urgent, safePct, safeLang, new FuelWarningVoice.ResultListener() {
-                        @Override
-                        public void onResult(boolean spoken) {
-                            h.evalWebViewJs("if (typeof window.onFuelVoicePreviewResult === 'function') { window.onFuelVoicePreviewResult("
-                                    + spoken + "); }");
-                        }
-                    });
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public String getSettings() {
-            try {
-                return host().getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-            } catch (Exception e) {
-                Log.e(TAG, "Error reading settings", e);
-                return "";
-            }
-        }
-
-        @JavascriptInterface
-        public void setDefaultLauncher() {
-            SystemControlHelper.openDefaultLauncherSettings(host());
-        }
-
-        /** "Back up" button in Settings: saves the given settings file (the page builds it). */
-        @JavascriptInterface
-        public void backupSettings(final String backupJson) {
-            if (backupJson == null || backupJson.length() > SETTINGS_BACKUP_MAX_BYTES) return;
-            final MainActivity h = host();
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.startSettingsBackup(backupJson);
-                }
-            });
-        }
-
-        /** "Restore" button in Settings: lets the driver pick a backup file; the page checks it and asks first. */
-        @JavascriptInterface
-        public void restoreSettings() {
-            final MainActivity h = host();
-            h.mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    h.startSettingsRestore();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void setAutoBoot(final boolean enabled) {
-            try {
-                host().getSharedPreferences(PREF_HUB, MODE_PRIVATE)
-                        .edit()
-                        .putBoolean("auto_boot_enabled", enabled)
-                        .apply();
-            } catch (Exception e) {
-                Log.e(TAG, "Error saving auto_boot_enabled", e);
-            }
-        }
-
-        /**
-         * Weather card: today's forecast for the city the driver chose, from Open-Meteo
-         * (free, no account). Only the city's coordinates are sent, never the car's position.
-         * The answer goes to window.onWeatherData(text).
-         */
-        @JavascriptInterface
-        public void fetchWeather(final double lat, final double lon) {
-            if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return;
-            final MainActivity h = host();
-            h.mNetExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    String url = String.format(java.util.Locale.US,
-                            "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
-                                    + "&current=temperature_2m,weather_code"
-                                    + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-                                    + "&timezone=auto&forecast_days=1", lat, lon);
-                    String body = weatherHttpGet(url);
-                    h.evalWebViewJs("if (typeof window.onWeatherData === 'function') { window.onWeatherData("
-                            + (body == null ? "null" : JSONObject.quote(body)) + "); }");
-                }
-            });
-        }
-
-        /** Weather settings "Find": looks up a city name. The answer goes to window.onWeatherCities(text). */
-        @JavascriptInterface
-        public void searchWeatherCity(final String name, final String lang) {
-            if (name == null) return;
-            final String q = name.trim();
-            if (q.isEmpty() || q.length() > 60) return;
-            final String l = ("ar".equals(lang) || "ru".equals(lang)) ? lang : "en";
-            final MainActivity h = host();
-            h.mNetExecutor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    String body = null;
-                    try {
-                        String url = "https://geocoding-api.open-meteo.com/v1/search?count=5&format=json&language=" + l
-                                + "&name=" + java.net.URLEncoder.encode(q, "UTF-8");
-                        body = weatherHttpGet(url);
-                    } catch (Exception ignored) {}
-                    h.evalWebViewJs("if (typeof window.onWeatherCities === 'function') { window.onWeatherCities("
-                            + (body == null ? "null" : JSONObject.quote(body)) + "); }");
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public boolean isWatchdogEnabled() {
-            return LauncherWatchdog.isEnabled(host());
-        }
-
-        @JavascriptInterface
-        public void setWatchdogEnabled(final boolean enabled) {
-            LauncherWatchdog.setEnabled(host(), enabled);
-        }
-
-        @JavascriptInterface
-        public String getClockSyncJson() {
-            return OfflineTimeKeeper.getClockSyncJson(host());
-        }
-
-        @JavascriptInterface
-        public void setOfflineTimeGuard(final boolean enabled) {
-            final MainActivity h = host();
-            OfflineTimeKeeper.setEnabled(h, enabled, h.mClockSyncPushRunnable);
-        }
-
-        @JavascriptInterface
-        public void setOfflineTimeZoneMode(final String mode) {
-            final MainActivity h = host();
-            OfflineTimeKeeper.setTimeZoneMode(h, mode, h.mClockSyncPushRunnable);
-        }
-
-        @JavascriptInterface
-        public void checkForUpdates(final boolean silentIfUpToDate) {
-            MainActivity h = host();
-            GitHubUpdateChecker.checkForUpdates(h, silentIfUpToDate);
-        }
-
-        /** Trip computer popup: the current trips A and B as JSON. */
-        @JavascriptInterface
-        public String getTripData() {
-            MainActivity h = host();
-            return h.mTrip == null ? "{}" : h.mTrip.toJson();
-        }
-
-        /** Trip computer "Reset" button: "a" or "b". */
-        @JavascriptInterface
-        public void resetTrip(final String which) {
-            MainActivity h = host();
-            if (h.mTrip != null) h.mTrip.reset("b".equals(which) ? 1 : 0);
-        }
-
-        /* ===================== Diagnostics / Error Reporting ===================== */
-        @JavascriptInterface
-        public String getDiagnosticsInfo() {
-            return DiagnosticsManager.getInfoJson(host()).toString();
-        }
-
-        @JavascriptInterface
-        public boolean setDiagnosticsAutoReports(final boolean enabled) {
-            return DiagnosticsManager.setAutoReportsEnabled(host(), enabled);
-        }
-
-        @JavascriptInterface
-        public boolean setDiagnosticsAutoScreenshots(final boolean enabled) {
-            return DiagnosticsManager.setAutoScreenshotsEnabled(host(), enabled);
-        }
-
-        @JavascriptInterface
-        public String previewDiagnosticsReport(final String note) {
-            return DiagnosticsManager.preview(host(), note).toString();
-        }
-
-        @JavascriptInterface
-        public void requestDiagnosticsPreview(final String note) {
-            DiagnosticsManager.previewAsync(host(), note == null ? "" : note);
-        }
-
-        @JavascriptInterface
-        public void sendDiagnosticsReport(final String note, final boolean includeScreenshot) {
-            DiagnosticsManager.sendAsync(host(), note == null ? "" : note, includeScreenshot);
-        }
-
-        @JavascriptInterface
-        public void markDiagnosticsNoticeSeen() {
-            DiagnosticsManager.markNoticeSeen(host());
-        }
-    }
-
-    private static String buildFastControlSig(CanBusClient.TelemetrySnapshot s) {
-        return s.speed + "|" + s.gear + "|" + s.swcAngle + "|" + s.swcDirection
-            + "|" + (s.lowBeam ? 1 : 0) + (s.highBeam ? 1 : 0) + (s.hazard ? 1 : 0)
-            + (s.fogFront ? 1 : 0) + (s.posLight ? 1 : 0) + (s.dirL ? 1 : 0) + (s.dirR ? 1 : 0)
-            + "|" + s.doorFL + s.doorFR + s.doorRL + s.doorRR + s.doorTrunk + s.doorHood;
-    }
-
-    private static void appendFastControlFields(JSONObject tele, CanBusClient.TelemetrySnapshot s) throws JSONException {
-        tele.put("speed", s.speed);
-        tele.put("canConnected", s.canConnected);
-        JSONObject lights = new JSONObject();
-        lights.put("lowBeam", s.lowBeam);
-        lights.put("highBeam", s.highBeam);
-        lights.put("hazard", s.hazard);
-        lights.put("fogFront", s.fogFront);
-        lights.put("posLight", s.posLight);
-        lights.put("dirL", s.dirL);
-        lights.put("dirR", s.dirR);
-        tele.put("lights", lights);
-        JSONObject doors = new JSONObject();
-        doors.put("fl", s.doorFL);
-        doors.put("fr", s.doorFR);
-        doors.put("rl", s.doorRL);
-        doors.put("rr", s.doorRR);
-        doors.put("trunk", s.doorTrunk);
-        doors.put("hood", s.doorHood);
-        tele.put("doors", doors);
-        tele.put("swcDirection", s.swcDirection);
-        tele.put("swcAngle", s.swcAngle);
-        tele.put("gear", s.gear);
-    }
-
-    private void dispatchTelemetryToWebView(final String teleStr) {
-        evalWebViewJs("window.onCanTelemetry(" + teleStr + ");");
-    }
-
-    /**
-     * Trip computer: reads odometer, fuel and speed every 10 seconds, also while another app
-     * is on screen, so trips keep counting over Maps. Uses the same single background thread
-     * as the telemetry loop, so the two never talk to the car at the same moment.
-     */
-    private void startTripLoop() {
-        mTrip = new TripComputer(getSharedPreferences(PREF_HUB, MODE_PRIVATE));
-        mTelemetryExecutor.scheduleWithFixedDelay(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (mCanBusClient == null) return;
-                    CanBusClient.TelemetrySnapshot s = mCanBusClient.getTelemetrySnapshot(true);
-                    if (!s.canConnected) return;
-                    float cap = s.fuelCapacity > 0 ? s.fuelCapacity : 55.0f;
-                    double litres = cap * (s.fuelPercentage / 100.0);
-                    mTrip.onReading(s.odometerValid, s.totalMileage, s.fuelPctValid, litres,
-                            s.speed, SystemClock.elapsedRealtime());
-                } catch (Exception e) {
-                    Log.e(TAG, "Trip computer update failed", e);
-                }
-            }
-        }, 5, 10, TimeUnit.SECONDS);
-    }
-
-    private void startTelemetryLoop() {
-        mTelemetryExecutor.scheduleWithFixedDelay(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final long nowElapsed = SystemClock.elapsedRealtime();
-                    if (mLastTimeGuardCheckMs == 0L || (nowElapsed - mLastTimeGuardCheckMs) >= 60000L) {
-                        mLastTimeGuardCheckMs = nowElapsed;
-                        OfflineTimeKeeper.enforceTimeZoneAndClock(MainActivity.this, "periodic", mClockSyncPushRunnable);
-                    }
-                    if (!mIsForeground) {
-                        backgroundFuelCheck();
-                        backgroundSpeedCheck();
-                        return;
-                    }
-                    refreshAvmOverlayState();
-                    final boolean needFullPoll = (mLastFullTelemetryMs == 0L) || ((nowElapsed - mLastFullTelemetryMs) >= 1000L);
-                    final JSONObject tele = new JSONObject();
-
-                    if (mCanBusClient != null && mCanBusClient.isConnected()) {
-                        if (!needFullPoll) {
-                            CanBusClient.TelemetrySnapshot fastSnap = mCanBusClient.getFastControlSnapshot();
-                            checkSpeedAlert(fastSnap.speed);
-                            String fastSig = buildFastControlSig(fastSnap);
-                            if (!fastSig.equals(mLastFastSig)) {
-                                mLastFastSig = fastSig;
-                                appendFastControlFields(tele, fastSnap);
-                                dispatchTelemetryToWebView(tele.toString());
-                            }
-                            return;
-                        }
-                        mLastFullTelemetryMs = nowElapsed;
-                        CanBusClient.TelemetrySnapshot snap = mCanBusClient.getTelemetrySnapshot(false);
-                        if (snap.fuelPctValid) checkFuelWarning(snap.fuelPercentage);
-                        if (snap.tpmsValid) checkTyreWarning(snap);
-                        checkSpeedAlert(snap.speed);
-                        mLastFastSig = buildFastControlSig(snap);
-                        appendFastControlFields(tele, snap);
-                        tele.put("coolant", snap.coolantTemp > 0 ? snap.coolantTemp : 90);
-                        tele.put("ambient", snap.outsideTemp > -40 ? snap.outsideTemp : 27);
-
-                        float avgVal = (snap.avgFuel > 0.1f && snap.avgFuel <= 50.0f) ? snap.avgFuel : 6.3f;
-                        float pctVal = (snap.fuelPercentage > 0.0f && snap.fuelPercentage <= 100.0f) ? snap.fuelPercentage : 31.0f;
-                        float capVal = snap.fuelCapacity > 0 ? snap.fuelCapacity : 55.0f;
-                        float remainLiters = snap.fuelRemain > 0 ? snap.fuelRemain : (capVal * (pctVal / 100.0f));
-                        int dteVal = (snap.dte > 0 && snap.dte < 2000) ? snap.dte : 290;
-
-                        tele.put("instFuel", Math.round(snap.instFuel * 10.0) / 10.0);
-                        tele.put("avgFuel", Math.round(avgVal * 10.0) / 10.0);
-                        tele.put("fuelRemain", Math.round(remainLiters * 10.0) / 10.0);
-                        tele.put("fuelCapacity", Math.round(capVal));
-                        tele.put("fuelPct", Math.round(pctVal));
-                        tele.put("range", dteVal);
-                        tele.put("fuelShortage", snap.isFuelShortage);
-                        tele.put("sportMode", snap.sportMode);
-
-                        JSONObject tpms = new JSONObject();
-                        JSONObject fl = new JSONObject(); fl.put("pressure", snap.tpmsFL); fl.put("warn", snap.tpmsFLWarn);
-                        JSONObject fr = new JSONObject(); fr.put("pressure", snap.tpmsFR); fr.put("warn", snap.tpmsFRWarn);
-                        JSONObject rl = new JSONObject(); rl.put("pressure", snap.tpmsRL); rl.put("warn", snap.tpmsRLWarn);
-                        JSONObject rr = new JSONObject(); rr.put("pressure", snap.tpmsRR); rr.put("warn", snap.tpmsRRWarn);
-                        tpms.put("fl", fl); tpms.put("fr", fr); tpms.put("rl", rl); tpms.put("rr", rr);
-                        tpms.put("sysWarn", snap.tpmsSystemWarn);
-                        tele.put("tpms", tpms);
-                        tele.put("sunroof", snap.sunroofState);
-                        tele.put("sunroofPos", snap.sunroofPos);
-                        tele.put("sunroofTilt", snap.sunroofTilt);
-
-                        JSONObject locks = new JSONObject();
-                        locks.put("speedLock", snap.speedLock);
-                        locks.put("walkLock", snap.walkLock);
-                        locks.put("offUnlock", snap.offUnlock);
-                        tele.put("locks", locks);
-                    } else {
-                        if (!needFullPoll) return;
-                        mLastFullTelemetryMs = nowElapsed;
-                        buildSimulatedTelemetry(tele);
-                    }
-
-                    final double curFuelRemain = tele.optDouble("fuelRemain", 17.1);
-                    final int curFuelPct = tele.optInt("fuelPct", 31);
-                    if (Math.abs(curFuelRemain - mLastSentFuelRemain) > 0.05 || curFuelPct != mLastSentFuelPct) {
-                        mLastSentFuelRemain = curFuelRemain;
-                        mLastSentFuelPct = curFuelPct;
-                        try {
-                            getSharedPreferences(PREF_HUB, MODE_PRIVATE)
-                                    .edit()
-                                    .putFloat("last_fuel_remain", (float) curFuelRemain)
-                                    .putInt("last_fuel_pct", curFuelPct)
-                                    .apply();
-                            Intent fuelIntent = new Intent("com.titan.pip.ACTION_FUEL_UPDATE");
-                            fuelIntent.putExtra("fuelRemain", curFuelRemain);
-                            fuelIntent.putExtra("fuelPct", curFuelPct);
-                            sendBroadcast(fuelIntent);
-                        } catch (Throwable ignored) {}
-                    }
-
-                    dispatchTelemetryToWebView(tele.toString());
-                } catch (Exception e) {
-                    Log.e(TAG, "Telemetry loop error", e);
-                }
-            }
-        }, 1500, 120, TimeUnit.MILLISECONDS);
-    }
-
-    /* ========================================================
-       LOW FUEL WARNING POPUP
-       ======================================================== */
-
-    /** While another app is on screen, the normal 1-second poll is paused; check fuel and tyres every 15 s instead. */
-    private void backgroundFuelCheck() {
-        long now = SystemClock.elapsedRealtime();
-        if (now - mLastBackgroundFuelCheckMs < BACKGROUND_FUEL_CHECK_MS) return;
-        mLastBackgroundFuelCheckMs = now;
-        if (mCanBusClient == null) return;
-        try {
-            CanBusClient.TelemetrySnapshot snap = mCanBusClient.getTelemetrySnapshot(true);
-            if (snap.canConnected && snap.fuelPctValid) checkFuelWarning(snap.fuelPercentage);
-            CanBusClient.TelemetrySnapshot tyres = mCanBusClient.getTpmsSnapshot();
-            if (tyres.canConnected && tyres.tpmsValid) checkTyreWarning(tyres);
-        } catch (Exception e) {
-            Log.e(TAG, "Background fuel/tyre check failed", e);
-        }
-    }
-
-    /** Called with every real fuel reading; shows the popup when a warning level is reached. */
-    private void checkFuelWarning(final float pct) {
-        if (mFuelWarning == null) return;
-        String settings = "";
-        try {
-            settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-        } catch (Exception ignored) {}
-        final int level = mFuelWarning.onReading(pct, SystemClock.elapsedRealtime(), settings);
-        if (level <= 0) return;
-        final int shownPct = Math.max(0, Math.min(100, Math.round(pct)));
-        final String lang = readSettingString(settings, "lang", "en");
-        final boolean eastern = "eastern".equals(readSettingString(settings, "numFormat", "western"));
-        final boolean urgent = mFuelWarning.isLowestLevel(level);
-        final boolean voice = readSettingBoolean(settings, "fuelWarnVoice", true);
-        Log.i(TAG, "Low fuel warning: tank " + shownPct + "% reached level " + level + "%");
-        mHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (voice) speakFuelWarning(urgent, shownPct, lang, null);
-                if (mIsForeground && mWebView != null) {
-                    // Launcher on screen: the launcher's own popup (OK button, closes after 20 s).
-                    mWebView.evaluateJavascript("if (typeof window.showFuelWarning === 'function') { window.showFuelWarning("
-                            + level + ", " + shownPct + "); }", null);
-                } else {
-                    // Another app on screen: a system popup on top of it.
-                    showFuelWarningOverOtherApps(urgent, shownPct, lang, eastern);
-                }
-            }
-        });
-    }
-
-    private static boolean readSettingBoolean(String json, String key, boolean fallback) {
-        try {
-            if (json != null && !json.isEmpty()) return new JSONObject(json).optBoolean(key, fallback);
-        } catch (Exception ignored) {}
-        return fallback;
-    }
-
-    private static String readSettingString(String json, String key, String fallback) {
-        try {
-            if (json != null && !json.isEmpty()) return new JSONObject(json).optString(key, fallback);
-        } catch (Exception ignored) {}
-        return fallback;
-    }
-
-    /**
-     * The warning words, in the launcher's language: {title, message, OK button}.
-     * First level: "Plan a stop at a petrol station." Lowest level: "Refuel soon."
-     * forSpeech: no fuel-pump emoji, plain digits, and "percent" as a word so the voice reads it well.
-     */
-    private static String[] fuelWarningTexts(boolean urgent, int pct, String lang, boolean eastern, boolean forSpeech) {
-        String p = digits(pct, eastern && !forSpeech);
-        String pump = forSpeech ? "" : "⛽ ";
-        if ("ar".equals(lang)) {
-            return new String[] {
-                    pump + "وقود منخفض",
-                    "الوقود في الخزان " + p + (forSpeech ? " بالمئة" : "٪") + ".\n"
-                            + (urgent ? "تزوّد بالوقود قريباً." : "خطط للتوقف في محطة وقود."),
-                    "حسناً" };
-        } else if ("ru".equals(lang)) {
-            return new String[] {
-                    pump + "Мало топлива",
-                    "В баке " + p + (forSpeech ? " процентов" : "%") + ".\n"
-                            + (urgent ? "Заправьтесь как можно скорее." : "Запланируйте заправку."),
-                    "ОК" };
-        }
-        return new String[] {
-                pump + "Low fuel",
-                "Fuel tank is at " + p + (forSpeech ? " percent" : "%") + ".\n"
-                        + (urgent ? "Refuel soon." : "Plan a stop at a petrol station."),
-                "OK" };
-    }
-
-    /** Says the warning out loud (or plays a chime if the head unit has no voice for this language). */
-    private void speakFuelWarning(boolean urgent, int pct, String lang, FuelWarningVoice.ResultListener listener) {
-        if (mFuelVoice == null) mFuelVoice = new FuelWarningVoice(this);
-        String[] t = fuelWarningTexts(urgent, pct, lang, false, true);
-        mFuelVoice.speak(t[0] + ". " + t[1].replace('\n', ' '), lang, listener);
-    }
-
-    /** Text of the "Find a petrol station" button, in the launcher's language. */
-    private static String findStationLabel(String lang) {
-        if ("ar".equals(lang)) return "ابحث عن محطة وقود";
-        if ("ru".equals(lang)) return "Найти АЗС";
-        return "Find a petrol station";
-    }
-
-    /**
-     * Opens the map app searching for petrol stations near the car.
-     * Uses the standard "geo:" link, so it works with Google Maps, Waze or the car's own maps,
-     * whichever the head unit uses for maps. If no map app is installed, it says so.
-     */
-    private void openFuelStationSearch(String lang) {
-        String query = "ar".equals(lang) ? "محطة وقود" : "ru".equals(lang) ? "АЗС" : "petrol station";
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(query)));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (i.resolveActivity(getPackageManager()) != null) {
-                startActivity(i);
-                return;
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Could not open maps for petrol stations", e);
-        }
-        String msg = "ar".equals(lang) ? "لا يوجد تطبيق خرائط على الشاشة"
-                : "ru".equals(lang) ? "Нет приложения карт" : "No maps app found on this head unit";
-        try {
-            Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_LONG).show();
-        } catch (Exception ignored) {}
-    }
-
-    private void showFuelWarningOverOtherApps(boolean urgent, int pct, final String lang, boolean eastern) {
-        String[] t = fuelWarningTexts(urgent, pct, lang, eastern, false);
-        // Second (lowest) level only: a button that opens Maps at the nearest petrol stations.
-        Runnable findStation = urgent ? new Runnable() {
-            @Override
-            public void run() {
-                openFuelStationSearch(lang);
-            }
-        } : null;
-        showAlertOverOtherApps(t[0], t[1], t[2], urgent ? findStationLabel(lang) : null, findStation);
-    }
-
-    /**
-     * Popup shown above other apps (Maps, music...) for the fuel and tyre warnings:
-     * about 65% of the screen wide and 25% high. OK closes it; it also closes by itself
-     * after 20 seconds. extraLabel/extraAction add an optional second button.
-     */
-    private void showAlertOverOtherApps(String title, String body, String ok,
-                                        String extraLabel, final Runnable extraAction) {
-        try {
-            dismissFuelWarningDialog();
-            @SuppressWarnings("deprecation")
-            AlertDialog.Builder builder = new AlertDialog.Builder(getApplicationContext(), AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                    .setTitle(title)
-                    .setMessage(body)
-                    .setPositiveButton(ok, null);
-            if (extraLabel != null && extraAction != null) {
-                builder.setNegativeButton(extraLabel, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        extraAction.run();
-                    }
-                });
-            }
-            AlertDialog dialog = builder.create();
-            Window w = dialog.getWindow();
-            if (w != null) {
-                if (Build.VERSION.SDK_INT >= 26) {
-                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-                } else {
-                    @SuppressWarnings("deprecation")
-                    int phoneType = WindowManager.LayoutParams.TYPE_PHONE;
-                    w.setType(phoneType);
-                }
-            }
-            dialog.show();
-            if (w != null) {
-                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                // 65% of the screen wide; at least 25% of the screen high (taller only if the text needs it).
-                w.setLayout((int) (dm.widthPixels * 0.65f), ViewGroup.LayoutParams.WRAP_CONTENT);
-                w.getDecorView().setMinimumHeight((int) (dm.heightPixels * 0.25f));
-            }
-            mFuelWarningDialog = dialog;
-            final Dialog shown = dialog;
-            mHandler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (mFuelWarningDialog == shown) dismissFuelWarningDialog();
-                }
-            }, FUEL_POPUP_AUTO_CLOSE_MS);
-        } catch (Exception e) {
-            // No permission to draw over other apps: fall back to a plain message.
-            Log.w(TAG, "Popup over other apps not allowed; showing a toast instead", e);
-            try {
-                Toast.makeText(getApplicationContext(), title + "\n" + body, Toast.LENGTH_LONG).show();
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private void dismissFuelWarningDialog() {
-        try {
-            if (mFuelWarningDialog != null && mFuelWarningDialog.isShowing()) mFuelWarningDialog.dismiss();
-        } catch (Exception ignored) {}
-        mFuelWarningDialog = null;
-    }
-
-    private static String digits(int value, boolean eastern) {
-        String s = String.valueOf(value);
-        if (!eastern) return s;
-        StringBuilder b = new StringBuilder();
-        for (char c : s.toCharArray()) b.append(c >= '0' && c <= '9' ? (char) ('٠' + (c - '0')) : c);
-        return b.toString();
-    }
-
-    /* ========================================================
-       TYRE PRESSURE WARNING POPUP (Indirect ABS TPMS)
-       ======================================================== */
-
-    /** Called with every real TPMS reading; shows the popup when the car flags a tyre or system warning. */
-    private void checkTyreWarning(CanBusClient.TelemetrySnapshot snap) {
-        if (mTyreWarning == null) return;
-        String settings = "";
-        try {
-            settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-        } catch (Exception ignored) {}
-        final boolean[] flags = { snap.tpmsFLWarn, snap.tpmsFRWarn, snap.tpmsRLWarn, snap.tpmsRRWarn };
-        boolean enabled = readSettingBoolean(settings, "tyreWarnEnabled", true);
-        final int mask = mTyreWarning.onReading(flags, snap.tpmsSystemWarn, enabled, SystemClock.elapsedRealtime());
-        if (mask == 0) return;
-        final String lang = readSettingString(settings, "lang", "en");
-        final boolean voice = readSettingBoolean(settings, "tyreWarnVoice", true);
-        Log.i(TAG, "Tyre pressure warning triggered (mask=" + mask + ")");
-        final StringBuilder json = new StringBuilder("[");
-        if ((mask & 0x0F) != 0) {
-            for (int i = 0; i < TyreWarningMonitor.TYRES; i++) {
-                if ((mask & (1 << i)) == 0) continue;
-                if (json.length() > 1) json.append(',');
-                json.append('"').append(TYRE_KEYS[i]).append('"');
-            }
-        } else {
-            json.append("\"general\"");
-        }
-        json.append(']');
-        mHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (voice) speakTyreWarning(mask, lang, null);
-                if (mIsForeground && mWebView != null) {
-                    mWebView.evaluateJavascript("if (typeof window.showTyreWarning === 'function') { window.showTyreWarning("
-                            + json + "); }", null);
-                } else {
-                    String[] t = tyreWarningTexts(mask, lang, false);
-                    Runnable openTpmsAction = new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                Intent i = new Intent(MainActivity.this, MainActivity.class);
-                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                startActivity(i);
-                                mHandler.postDelayed(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        evalWebViewJs("if (typeof openTpmsModal === 'function') openTpmsModal();");
-                                    }
-                                }, 350L);
-                            } catch (Exception ignored) {}
-                        }
-                    };
-                    showAlertOverOtherApps(t[0], t[1], t[2], openTpmsScreenLabel(lang), openTpmsAction);
-                }
-            }
-        });
-    }
-
-    private static final String[] TYRE_KEYS = { "fl", "fr", "rl", "rr" };
-
-    private static String openTpmsScreenLabel(String lang) {
-        if ("ar".equals(lang)) return "شاشة ضبط الإطارات";
-        if ("ru".equals(lang)) return "Экран TPMS";
-        return "TPMS Screen";
-    }
-
-    /**
-     * Indirect TPMS warning strings in the launcher's language (no bar pressure values).
-     */
-    private static String[] tyreWarningTexts(int mask, String lang, boolean forSpeech) {
-        String[] names;
-        if ("ar".equals(lang)) {
-            names = new String[] { "الأمامي الأيسر", "الأمامي الأيمن", "الخلفي الأيسر", "الخلفي الأيمن" };
-        } else if ("ru".equals(lang)) {
-            names = new String[] { "переднее левое", "переднее правое", "заднее левое", "заднее правое" };
-        } else {
-            names = new String[] { "front-left", "front-right", "rear-left", "rear-right" };
-        }
-        StringBuilder list = new StringBuilder();
-        for (int i = 0; i < TyreWarningMonitor.TYRES; i++) {
-            if ((mask & (1 << i)) == 0) continue;
-            if (list.length() > 0) list.append("ar".equals(lang) ? "، " : ", ");
-            list.append(names[i]);
-        }
-        boolean hasWheel = list.length() > 0;
-        String sign = forSpeech ? "" : "⚠ ";
-        String sep = forSpeech ? " " : "\n";
-        if ("ar".equals(lang)) {
-            String body = hasWheel
-                    ? ("يوجد خلل في ضغط الإطار: " + list + "." + sep + "يرجى فحص الإطارات وإعادة الضبط.")
-                    : ("تم رصد انخفاض في ضغط أحد الإطارات." + sep + "يرجى فحص جميع الإطارات وإعادة الضبط.");
-            return new String[] { sign + "تحذير ضغط الإطارات", body, "حسناً" };
-        } else if ("ru".equals(lang)) {
-            String body = hasWheel
-                    ? ("Проблема с шиной: " + list + "." + sep + "Проверьте шины и выполните сброс TPMS.")
-                    : ("Обнаружено падение давления в шинах." + sep + "Проверьте все шины и выполните сброс TPMS.");
-            return new String[] { sign + "Давление в шинах", body, "ОК" };
-        }
-        String body = hasWheel
-                ? ("Abnormal tyre status: " + list + "." + sep + "Please check the tyres and reset TPMS.")
-                : ("Low tyre pressure warning from vehicle." + sep + "Please check all tyres and reset TPMS.");
-        return new String[] { sign + "Tyre Pressure Warning", body, "OK" };
-    }
-
-    /** Says the tyre warning out loud (or a chime if the head unit has no voice for this language). */
-    private void speakTyreWarning(int mask, String lang, FuelWarningVoice.ResultListener listener) {
-        if (mFuelVoice == null) mFuelVoice = new FuelWarningVoice(this);
-        String[] t = tyreWarningTexts(mask, lang, true);
-        mFuelVoice.speak(t[0] + ". " + t[1], lang, listener);
-    }
-
-    /* ========================================================
-       SPEED ALERT
-       ======================================================== */
-
-    /** While another app is on screen, read the speed once a second, but only if the alert is on. */
-    private void backgroundSpeedCheck() {
-        if (mSpeedAlert == null || mCanBusClient == null) return;
-        long now = SystemClock.elapsedRealtime();
-        if (now - mLastBackgroundSpeedCheckMs < 1000L) return;
-        mLastBackgroundSpeedCheckMs = now;
-        try {
-            String settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-            if (!mSpeedAlert.isEnabled(settings)) return;
-            int kmh = mCanBusClient.getSpeed();
-            if (kmh >= 0) checkSpeedAlert(kmh);
-        } catch (Exception e) {
-            Log.e(TAG, "Background speed check failed", e);
-        }
-    }
-
-    /** Called with every speed reading; gives the alert when the chosen speed is passed. */
-    private void checkSpeedAlert(int kmh) {
-        if (mSpeedAlert == null) return;
-        String settings = "";
-        try {
-            settings = getSharedPreferences(PREF_HUB, MODE_PRIVATE).getString("user_settings", "");
-        } catch (Exception ignored) {}
-        final int limit = mSpeedAlert.onSpeed(kmh, SystemClock.elapsedRealtime(), settings);
-        if (limit <= 0) return;
-        final String lang = readSettingString(settings, "lang", "en");
-        final boolean eastern = "eastern".equals(readSettingString(settings, "numFormat", "western"));
-        final boolean voice = mSpeedAlert.useVoice();
-        Log.i(TAG, "Speed alert: over " + limit + " km/h");
-        mHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                playSpeedAlertSound(limit, lang, voice, null);
-                if (mIsForeground && mWebView != null) {
-                    mWebView.evaluateJavascript("if (typeof window.showSpeedAlert === 'function') { window.showSpeedAlert("
-                            + limit + "); }", null);
-                } else {
-                    // Another app on screen (e.g. Maps): a short message that does not block the map.
-                    try {
-                        Toast.makeText(getApplicationContext(), speedAlertText(limit, lang, eastern, false), Toast.LENGTH_LONG).show();
-                    } catch (Exception ignored) {}
-                }
-            }
-        });
-    }
-
-    /** "Speed over 120 km/h" in the launcher's language (forSpeech: no sign, no unit). */
-    private static String speedAlertText(int limit, String lang, boolean eastern, boolean forSpeech) {
-        String n = digits(limit, eastern && !forSpeech);
-        String sign = forSpeech ? "" : "⚠ ";
-        if ("ar".equals(lang)) return sign + "السرعة فوق " + n + (forSpeech ? "" : " كم/س");
-        if ("ru".equals(lang)) return sign + "Скорость выше " + n + (forSpeech ? "" : " км/ч");
-        return sign + "Speed over " + n + (forSpeech ? "" : " km/h");
-    }
-
-    /** The spoken alert ("Speed over 120"), or just a short chime when the Voice switch is off. */
-    private void playSpeedAlertSound(int limit, String lang, boolean voice, FuelWarningVoice.ResultListener listener) {
-        if (mFuelVoice == null) mFuelVoice = new FuelWarningVoice(this);
-        if (voice) {
-            mFuelVoice.speak(speedAlertText(limit, lang, false, true) + ".", lang, listener);
-        } else {
-            mFuelVoice.chimeOnly();
-        }
-    }
-
-    private void buildSimulatedTelemetry(JSONObject tele) throws JSONException {
-        tele.put("canConnected", false);
-        tele.put("sunroof", "close");
-        tele.put("sunroofPos", 0);
-        tele.put("sunroofTilt", 0);
-        JSONObject locks = new JSONObject();
-        locks.put("speedLock", -1);
-        locks.put("walkLock", -1);
-        locks.put("offUnlock", -1);
-        tele.put("locks", locks);
-        if (mSpeedIncreasing) {
-            mSimSpeed += 2;
-            if (mSimSpeed >= 65) mSpeedIncreasing = false;
-        } else {
-            mSimSpeed -= 2;
-            if (mSimSpeed <= 0) {
-                mSimSpeed = 0;
-                mSpeedIncreasing = true;
-            }
-        }
-        tele.put("speed", mSimSpeed);
-        tele.put("coolant", 90);
-        tele.put("ambient", 24);
-        float simInst = mSimSpeed > 0 ? (float) (5.2 + (mSimSpeed / 65.0) * 2.8 + Math.sin(System.currentTimeMillis() / 2500.0) * 0.9) : 0.8f;
-        tele.put("instFuel", Math.round(simInst * 10.0) / 10.0);
-        tele.put("avgFuel", 6.3);
-        tele.put("fuelRemain", 17.1);
-        tele.put("fuelCapacity", 55);
-        tele.put("fuelPct", 31);
-        tele.put("range", 290);
-        tele.put("fuelShortage", false);
-
-        JSONObject lights = new JSONObject();
-        lights.put("lowBeam", false);
-        lights.put("highBeam", false);
-        lights.put("hazard", false);
-        lights.put("fogFront", false);
-        lights.put("posLight", false);
-        lights.put("dirL", false);
-        lights.put("dirR", false);
-        tele.put("lights", lights);
-
-        JSONObject doors = new JSONObject();
-        doors.put("fl", 0); doors.put("fr", 0); doors.put("rl", 0); doors.put("rr", 0);
-        doors.put("trunk", 0); doors.put("hood", 0);
-        tele.put("doors", doors);
-
-        tele.put("swcDirection", 0);
-        tele.put("swcAngle", 0);
-        tele.put("sportMode", false);
-
-        JSONObject tpms = new JSONObject();
-        JSONObject fl = new JSONObject(); fl.put("pressure", 2.3); fl.put("warn", false);
-        JSONObject fr = new JSONObject(); fr.put("pressure", 2.3); fr.put("warn", false);
-        JSONObject rl = new JSONObject(); rl.put("pressure", 2.3); rl.put("warn", false);
-        JSONObject rr = new JSONObject(); rr.put("pressure", 2.3); rr.put("warn", false);
-        tpms.put("fl", fl); tpms.put("fr", fr); tpms.put("rl", rl); tpms.put("rr", rr);
-        tele.put("tpms", tpms);
-    }
-
-    private void refreshAvmOverlayState() {
-        if (mCanBusClient == null) return;
-        int avmState = mCanBusClient.getSystemAvmState();
-        if (avmState < 0 || avmState == mLastAvmState) return;
-        mLastAvmState = avmState;
-        final boolean active = avmState != 0;
-        Log.i(TAG, "AVM overlay state changed: " + avmState + "; pausing 3D=" + active);
-        applyAvmOverlayStateToWebView(active);
-    }
-
-    private void applyAvmOverlayStateToWebView(final boolean active) {
-        String js = "window.__avmOverlayActive = " + active + "; "
-                + "if (typeof window.setCameraOverlayActive === 'function') { window.setCameraOverlayActive(" + active + "); } "
-                + "if (!" + active + " && " + mIsForeground + " && typeof window.setCockpitPaused === 'function') { window.setCockpitPaused(false); }";
-        evalWebViewJs(js);
-    }
-
-    /* ========================================================
-       BACK UP AND RESTORE SETTINGS
-       The page builds the backup (only the launcher's own settings: quick apps, car
-       colour, language, alerts... never passwords or Wi-Fi). Java only saves or opens
-       the file. Android's file picker is used, so the driver can choose a USB stick or
-       the head unit's storage. If the head unit has no file picker, the file goes to
-       Download/titan-launcher-settings.json instead.
-       ======================================================== */
-    private static final int REQ_SETTINGS_BACKUP = 7301;
-    private static final int REQ_SETTINGS_RESTORE = 7302;
-    private static final int SETTINGS_BACKUP_MAX_BYTES = 256 * 1024;
-    private static final String SETTINGS_BACKUP_FALLBACK_NAME = "titan-launcher-settings.json";
-    private String mPendingBackupJson;
-
-    private void startSettingsBackup(String json) {
-        mPendingBackupJson = json;
-        String name = "titan-launcher-settings-"
-                + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date()) + ".json";
-        try {
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("application/json");
-            i.putExtra(Intent.EXTRA_TITLE, name);
-            if (i.resolveActivity(getPackageManager()) != null) {
-                startActivityForResult(i, REQ_SETTINGS_BACKUP);
-                return;
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "No file picker for the settings backup", e);
-        }
-        // No file picker on this head unit: save to the Download folder.
-        java.io.File f = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
-                android.os.Environment.DIRECTORY_DOWNLOADS), SETTINGS_BACKUP_FALLBACK_NAME);
-        boolean ok = false;
-        try (java.io.OutputStream out = new java.io.FileOutputStream(f)) {
-            out.write(json.getBytes("UTF-8"));
-            ok = true;
-        } catch (Exception e) {
-            Log.e(TAG, "Settings backup to Download failed", e);
-        }
-        mPendingBackupJson = null;
-        reportBackupResult(ok, ok ? "Download/" + SETTINGS_BACKUP_FALLBACK_NAME : "");
-    }
-
-    private void startSettingsRestore() {
+    void startWidgetWallpaperPicker() {
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("*/*");
+            i.setType("image/*");
             if (i.resolveActivity(getPackageManager()) != null) {
-                startActivityForResult(i, REQ_SETTINGS_RESTORE);
+                startActivityForResult(i, REQ_PICK_WIDGET_WALLPAPER);
                 return;
             }
-        } catch (Exception e) {
-            Log.w(TAG, "No file picker for the settings restore", e);
+        } catch (Throwable ignored) {}
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            if (i.resolveActivity(getPackageManager()) != null) {
+                startActivityForResult(i, REQ_PICK_WIDGET_WALLPAPER);
+                return;
+            }
+        } catch (Throwable ignored) {}
+        showNativeWallpaperFileBrowser();
+    }
+
+    private void showNativeWallpaperFileBrowser() {
+        AppExecutors.get().ioExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<java.io.File> found = new java.util.ArrayList<java.io.File>();
+                final java.util.Set<String> seen = new java.util.HashSet<String>();
+                java.io.File ext = android.os.Environment.getExternalStorageDirectory();
+                if (ext != null) {
+                    scanImagesDir(new java.io.File(ext, "Pictures"), found, seen, 0);
+                    scanImagesDir(new java.io.File(ext, "Download"), found, seen, 0);
+                    scanImagesDir(new java.io.File(ext, "DCIM"), found, seen, 0);
+                    scanImagesDir(ext, found, seen, 1);
+                }
+                java.io.File storageRoot = new java.io.File("/storage");
+                java.io.File[] mounts = storageRoot.listFiles();
+                if (mounts != null) {
+                    for (java.io.File m : mounts) {
+                        if (m == null || !m.isDirectory()) continue;
+                        String n = m.getName();
+                        if ("emulated".equals(n) || "self".equals(n)) continue;
+                        scanImagesDir(m, found, seen, 0);
+                    }
+                }
+
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
+                            return;
+                        }
+                        showNativeWallpaperDialog(found);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showNativeWallpaperDialog(final java.util.List<java.io.File> found) {
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        android.widget.LinearLayout panel = DarkPanel.panel(this);
+        panel.addView(DarkPanel.header(this, FluentTheme.t("choose_wallpaper"), new Runnable() {
+            @Override public void run() { if (holder[0] != null) holder[0].dismiss(); }
+        }));
+
+        if (found.isEmpty()) {
+            android.widget.TextView empty = new android.widget.TextView(this);
+            empty.setText(FluentTheme.t("no_images_found"));
+            empty.setTextColor(FluentTheme.textDim());
+            empty.setTextSize(17f);
+            empty.setTypeface(FluentTheme.typeface(this, false));
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setPadding(0, CockpitLayout.dp(this, 24), 0, CockpitLayout.dp(this, 24));
+            panel.addView(empty);
+            holder[0] = DarkPanel.show(this, panel, true);
+            return;
         }
-        // No file picker: try the file a backup without a picker would have written.
-        java.io.File f = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
-                android.os.Environment.DIRECTORY_DOWNLOADS), SETTINGS_BACKUP_FALLBACK_NAME);
-        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
-            deliverRestoreFile(readLimited(in));
-        } catch (Exception e) {
-            Log.e(TAG, "No settings backup found in Download", e);
-            deliverRestoreFile(null);
+
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        list.setDividerHeight(CockpitLayout.dp(this, 8));
+        list.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        panel.addView(list, new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return found.size(); }
+            @Override public Object getItem(int pos) { return found.get(pos); }
+            @Override public long getItemId(int pos) { return pos; }
+            @Override public View getView(int pos, View cv, ViewGroup parent) {
+                android.widget.TextView row = (cv instanceof android.widget.TextView)
+                        ? (android.widget.TextView) cv : new android.widget.TextView(MainActivity.this);
+                java.io.File f = found.get(pos);
+                row.setText(f.getName());
+                row.setTextColor(FluentTheme.text());
+                row.setTextSize(17f);
+                row.setTypeface(FluentTheme.typeface(MainActivity.this, true));
+                row.setSingleLine(true);
+                row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.setBackground(DarkPanel.rounded(MainActivity.this, FluentTheme.bgRow(),
+                        FluentTheme.RADIUS_CARD, 0));
+                int p = CockpitLayout.dp(MainActivity.this, 14);
+                row.setPadding(p, p, p, p);
+                return row;
+            }
+        };
+        list.setAdapter(adapter);
+        list.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (pos < 0 || pos >= found.size()) return;
+                java.io.File picked = found.get(pos);
+                if (holder[0] != null) holder[0].dismiss();
+                compressAndSaveWidgetWallpaper(null, picked, picked.getName());
+            }
+        });
+        int maxH = CockpitLayout.dialogMaxHeight(this, getResources().getDisplayMetrics().heightPixels);
+        holder[0] = DarkPanel.show(this, panel, true, Math.max(CockpitLayout.dp(this, 260), maxH));
+    }
+
+    private static void scanImagesDir(java.io.File dir, java.util.List<java.io.File> out,
+                                     java.util.Set<String> seen, int depth) {
+        if (dir == null || !dir.isDirectory() || depth > 2 || out.size() >= 60) return;
+        java.io.File[] files = dir.listFiles();
+        if (files == null) return;
+        for (java.io.File f : files) {
+            if (out.size() >= 60) break;
+            if (f.isDirectory()) {
+                if (!f.getName().startsWith(".")) scanImagesDir(f, out, seen, depth + 1);
+            } else {
+                String n = f.getName().toLowerCase(java.util.Locale.US);
+                if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp")) {
+                    String path = f.getAbsolutePath();
+                    if (seen.add(path)) out.add(f);
+                }
+            }
         }
+    }
+
+    private void compressAndSaveWidgetWallpaper(final android.net.Uri uri,
+                                                final java.io.File directFile,
+                                                final String displayName) {
+        AppExecutors.get().ioExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean saved = false;
+                try {
+                    android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    if (directFile != null) {
+                        android.graphics.BitmapFactory.decodeFile(directFile.getAbsolutePath(), bounds);
+                    } else if (uri != null) {
+                        try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+                            if (is != null) android.graphics.BitmapFactory.decodeStream(is, null, bounds);
+                        }
+                    }
+                    int srcW = bounds.outWidth;
+                    int srcH = bounds.outHeight;
+                    if (srcW > 0 && srcH > 0) {
+                        int inSample = 1;
+                        while ((srcW / (inSample * 2)) >= 960 && (srcH / (inSample * 2)) >= 1080) {
+                            inSample *= 2;
+                        }
+                        android.graphics.BitmapFactory.Options decOpts = new android.graphics.BitmapFactory.Options();
+                        decOpts.inSampleSize = inSample;
+                        decOpts.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+
+                        android.graphics.Bitmap bmp = null;
+                        if (directFile != null) {
+                            bmp = android.graphics.BitmapFactory.decodeFile(directFile.getAbsolutePath(), decOpts);
+                        } else if (uri != null) {
+                            try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+                                if (is != null) bmp = android.graphics.BitmapFactory.decodeStream(is, null, decOpts);
+                            }
+                        }
+
+                        if (bmp != null) {
+                            int bw = bmp.getWidth();
+                            int bh = bmp.getHeight();
+                            float scale = Math.max(960f / Math.max(1, bw), 1080f / Math.max(1, bh));
+                            android.graphics.Bitmap output = bmp;
+                            if (scale < 1f || bw > 1080 || bh > 1200) {
+                                float fit = Math.min(960f / Math.max(1, bw), 1080f / Math.max(1, bh));
+                                if (fit < 1f) {
+                                    int nw = Math.max(1, Math.round(bw * fit));
+                                    int nh = Math.max(1, Math.round(bh * fit));
+                                    output = android.graphics.Bitmap.createScaledBitmap(bmp, nw, nh, true);
+                                    if (output != bmp) bmp.recycle();
+                                }
+                            }
+                            java.io.File outFile = new java.io.File(getFilesDir(), CockpitBackdrop.WALLPAPER_FILE);
+                            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                                saved = output.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, fos);
+                            }
+                            if (!output.isRecycled()) output.recycle();
+                        }
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Wallpaper compression failed", t);
+                }
+
+                if (saved) {
+                    CockpitBackdrop.reloadWallpaper(MainActivity.this);
+                    FluentTheme.updateBackdrop(MainActivity.this,
+                            FluentTheme.getBg3dMode(), FluentTheme.getBg3dTint(),
+                            "image", FluentTheme.getBgWpTint());
+                }
+                final boolean ok = saved;
+                final String name = displayName == null ? "" : displayName;
+                mHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (ok) {
+                            if (mWidgetMgr != null) mWidgetMgr.refreshBackdrops();
+                            if (mPager != null) mPager.invalidate();
+                        }
+                        evalWebViewJs("if (typeof window.onWidgetWallpaperUpdated === 'function') window.onWidgetWallpaperUpdated("
+                                + ok + ", " + JSONObject.quote(name) + ");");
+                    }
+                });
+            }
+        });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (mWidgetMgr != null && mWidgetMgr.onActivityResult(requestCode, resultCode, data)) {
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_SETTINGS_BACKUP) {
-            String json = mPendingBackupJson;
-            mPendingBackupJson = null;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null || json == null) {
-                reportBackupResult(false, "cancelled");
-                return;
-            }
-            boolean ok = false;
-            try (java.io.OutputStream out = getContentResolver().openOutputStream(data.getData(), "w")) {
-                if (out != null) {
-                    out.write(json.getBytes("UTF-8"));
-                    ok = true;
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Settings backup failed", e);
-            }
-            reportBackupResult(ok, "");
-        } else if (requestCode == REQ_SETTINGS_RESTORE) {
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) return; // cancelled: nothing to do
-            try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
-                deliverRestoreFile(in == null ? null : readLimited(in));
-            } catch (Exception e) {
-                Log.e(TAG, "Could not read the settings backup", e);
-                deliverRestoreFile(null);
+        if (mBackupCtrl.onActivityResult(this, requestCode, resultCode, data, mBackupCallback)) {
+            return;
+        }
+        if (requestCode == REQ_PICK_WIDGET_WALLPAPER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                android.net.Uri uri = data.getData();
+                String label = uri.getLastPathSegment();
+                compressAndSaveWidgetWallpaper(uri, null, label != null ? label : "image");
             }
         }
-    }
-
-    /** Reads a backup file, refusing anything bigger than 256 KB (a real backup is a few KB). */
-    private static String readLimited(java.io.InputStream in) throws java.io.IOException {
-        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-        byte[] chunk = new byte[8192];
-        int n;
-        while ((n = in.read(chunk)) > 0) {
-            buf.write(chunk, 0, n);
-            if (buf.size() > SETTINGS_BACKUP_MAX_BYTES) return null;
-        }
-        return buf.toString("UTF-8");
-    }
-
-    private void reportBackupResult(boolean ok, String where) {
-        evalWebViewJs("if (typeof window.onSettingsBackupResult === 'function') { window.onSettingsBackupResult("
-                + ok + ", " + JSONObject.quote(where == null ? "" : where) + "); }");
-    }
-
-    /** Hands the file text to the page, which checks it and asks the driver before replacing anything. */
-    private void deliverRestoreFile(String text) {
-        evalWebViewJs("if (typeof window.onSettingsRestoreFile === 'function') { window.onSettingsRestoreFile("
-                + (text == null ? "null" : JSONObject.quote(text)) + "); }");
     }
 
     @Override
     protected void onDestroy() {
+        if (mWidgetMgr != null) mWidgetMgr.onActivityDestroy();
         stopShineWaveEngine();
         mAudioAnalyzer.release();
         if (mSwcHandler != null) mSwcHandler.release();
+        if (mTelemetry != null) mTelemetry.stop();
         if (mCanBusClient != null) mCanBusClient.release();
         mHandler.removeCallbacksAndMessages(null);
-        dismissFuelWarningDialog();
-        if (mFuelVoice != null) mFuelVoice.shutdown();
-        if (!mTelemetryExecutor.isShutdown()) mTelemetryExecutor.shutdown();
-        if (!mExecutor.isShutdown()) mExecutor.shutdown();
-        if (!mNetExecutor.isShutdown()) mNetExecutor.shutdownNow();
         unregisterReceiverSafe(mCar3DFreezeReceiver);
         unregisterReceiverSafe(mConnectivityReceiver);
         unregisterReceiverSafe(mTimeGuardReceiver);
         unregisterReceiverSafe(mMediaBroadcastReceiver);
+        unregisterReceiverSafe(mPackageReceiver);
 
         if (mWebView != null) {
             ViewGroup parent = (mWebView.getParent() instanceof ViewGroup)
@@ -2041,6 +1493,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             mWebView = null;
         }
         if (sActiveInstance == this) {
+            CockpitMediaListenerService.setListener(null);
+            sBridge.setHost(null);
+            sWebViewClient.setHost(null);
             sActiveInstance = null;
         }
         if (sWebViewContext != null) {
@@ -2050,7 +1505,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         final Context appCtx = getApplicationContext();
         if (mFinishedWhileForeground && !sRestoreScheduled) {
             sRestoreScheduled = true;
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            AppExecutors.get().postMainDelayed(new Runnable() {
                 @Override
                 public void run() {
                     sRestoreScheduled = false;

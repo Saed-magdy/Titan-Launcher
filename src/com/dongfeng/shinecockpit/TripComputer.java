@@ -7,17 +7,8 @@ import org.json.JSONObject;
 /**
  * Trip computer: two trips (A and B) that the driver can reset separately.
  *
- * In plain words:
- * - Distance comes from the car's own odometer, so it is counted even while another app
- *   (e.g. Maps) is on screen or the launcher was closed.
- * - Fuel used comes from the drop in the fuel level. Refuelling (a rise of more than
- *   3 litres) is recognised and not counted. Small up-and-down movements of the fuel
- *   needle are ignored (it must drop 0.5 litre before it counts).
- * - Driving time counts only while the car is moving.
- * - Average consumption is shown only after 5 km, so it is not a wild number at the start.
- * - Everything is saved, so the trips survive a launcher restart.
- *
- * MainActivity calls onReading() about every 10 seconds; the page reads toJson().
+ * Includes distance, driving time, fuel consumed, average consumption (after 5 km),
+ * average speed, max speed, and optional automatic reset of Trip A after 2+ hours parked.
  */
 final class TripComputer {
 
@@ -25,6 +16,7 @@ final class TripComputer {
     private static final double FUEL_STEP_LITRES = 0.5;
     private static final long MAX_GAP_MS = 20000L;
     private static final int MIN_KM_FOR_AVERAGE = 5;
+    private static final long AUTO_RESET_PARK_MS = 2L * 3600L * 1000L;
 
     private static final class Trip {
         int startOdoKm = -1;
@@ -32,6 +24,8 @@ final class TripComputer {
         double lastFuelL = -1;
         long driveMs = 0;
         long startedAtWallMs = System.currentTimeMillis();
+        int maxSpeedKmh = 0;
+        long lastMovingWallMs = 0L;
     }
 
     private final SharedPreferences mPrefs;
@@ -47,23 +41,36 @@ final class TripComputer {
 
     /** Called with each reading from the car. Values that are not real readings are passed as invalid. */
     synchronized void onReading(boolean odoValid, int odoKm, boolean fuelValid, double fuelLitres,
-                                int speedKmh, long nowMs) {
+                                int speedKmh, long nowMs, boolean autoResetTripA) {
         long gap = mLastReadingMs == 0L ? 0L : Math.min(MAX_GAP_MS, Math.max(0L, nowMs - mLastReadingMs));
         mLastReadingMs = nowMs;
         if (odoValid) mLastOdoKm = odoKm;
+
+        long wallNow = System.currentTimeMillis();
+        if (autoResetTripA && speedKmh > 0 && mTrips[0].lastMovingWallMs > 0L
+                && (wallNow - mTrips[0].lastMovingWallMs) >= AUTO_RESET_PARK_MS) {
+            reset(0);
+        }
+
         for (Trip t : mTrips) {
             if (odoValid && t.startOdoKm < 0) t.startOdoKm = odoKm;
             if (fuelValid) {
                 if (t.lastFuelL < 0) {
                     t.lastFuelL = fuelLitres;
                 } else if (fuelLitres > t.lastFuelL + REFUEL_LITRES) {
-                    t.lastFuelL = fuelLitres; // refuelled: start counting from the new level
+                    t.lastFuelL = fuelLitres;
                 } else if (fuelLitres <= t.lastFuelL - FUEL_STEP_LITRES) {
                     t.fuelUsedL += t.lastFuelL - fuelLitres;
                     t.lastFuelL = fuelLitres;
                 }
             }
-            if (speedKmh > 0) t.driveMs += gap;
+            if (speedKmh > 0) {
+                t.driveMs += gap;
+                t.lastMovingWallMs = wallNow;
+                if (speedKmh > t.maxSpeedKmh) {
+                    t.maxSpeedKmh = speedKmh;
+                }
+            }
         }
         save();
     }
@@ -79,7 +86,7 @@ final class TripComputer {
         save();
     }
 
-    /** {"a": {...}, "b": {...}} with km, minutes, fuel used, average (null under 5 km) and start time. */
+    /** {"a": {...}, "b": {...}} with km, minutes, fuelL, avg, avgSpeed, maxSpeed, and since. */
     synchronized String toJson() {
         JSONObject root = new JSONObject();
         try {
@@ -101,6 +108,11 @@ final class TripComputer {
         } else {
             o.put("avg", JSONObject.NULL);
         }
+        int avgSpeed = (t.driveMs >= 60_000L && km > 0)
+                ? (int) Math.round((km * 3_600_000.0) / t.driveMs)
+                : 0;
+        o.put("avgSpeed", avgSpeed);
+        o.put("maxSpeed", t.maxSpeedKmh);
         o.put("since", t.startedAtWallMs);
         return o;
     }
@@ -116,6 +128,8 @@ final class TripComputer {
             t.lastFuelL = o.optDouble("lastFuelL", -1);
             t.driveMs = o.optLong("driveMs", 0);
             t.startedAtWallMs = o.optLong("startedAt", System.currentTimeMillis());
+            t.maxSpeedKmh = o.optInt("maxSpeedKmh", 0);
+            t.lastMovingWallMs = o.optLong("lastMovingWallMs", 0L);
         } catch (Exception ignored) {}
     }
 
@@ -131,6 +145,8 @@ final class TripComputer {
                 o.put("lastFuelL", t.lastFuelL);
                 o.put("driveMs", t.driveMs);
                 o.put("startedAt", t.startedAtWallMs);
+                o.put("maxSpeedKmh", t.maxSpeedKmh);
+                o.put("lastMovingWallMs", t.lastMovingWallMs);
                 e.putString(keys[i], o.toString());
             }
             e.apply();

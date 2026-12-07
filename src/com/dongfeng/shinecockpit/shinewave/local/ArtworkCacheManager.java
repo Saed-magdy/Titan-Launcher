@@ -40,6 +40,14 @@ public final class ArtworkCacheManager {
         return memoryCache.get(signature);
     }
 
+    public void clearMemoryCache() {
+        memoryCache.evictAll();
+    }
+
+    public void trimToHalf() {
+        memoryCache.trimToSize(Math.max(1, memoryCache.size() / 2));
+    }
+
     /**
      * Stores an already-decoded Bitmap into the memory cache after scaling and encoding.
      */

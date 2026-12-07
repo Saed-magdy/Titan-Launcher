@@ -10,13 +10,11 @@
     function setupInstantButtons() {
       const buttonActions = [
         { id: 'btn-header-settings', fn: openSettings },
-                { id: 'btn-lgt-turn-l', fn: () => toggleFlasher('left') },
         { id: 'btn-lgt-hazard', fn: () => toggleFlasher('hazard') },
         { id: 'btn-lgt-fog', fn: () => toggleLight('fog') },
         { id: 'btn-lgt-dipped', fn: () => toggleLight('dipped') },
         { id: 'btn-lgt-pos', fn: () => toggleLight('position') },
         { id: 'btn-lgt-main', fn: () => toggleLight('main') },
-        { id: 'btn-lgt-turn-r', fn: () => toggleFlasher('right') },
                         { id: 'btn-win-toggle', fn: toggleAllWindows },
         { id: 'btn-side-trunk', fn: toggleTrunk },
         { id: 'btn-side-sunroof', fn: openSunroofModal },
@@ -28,31 +26,65 @@
       buttonActions.forEach(item => {
         const el = document.getElementById(item.id);
         if (!el) return;
-        let lastPointerTime = 0;
+        let lastTouchTime = 0;
         let lastTriggerTime = 0;
+        let sx = 0, sy = 0;
+        let moved = false;
+        let cancelled = false;
 
-        const trigger = (e) => {
-          if (e && e.type === 'click' && (Date.now() - lastPointerTime) < 600) {
-            if (e.cancelable) e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
-          if (e && (e.type === 'pointerdown' || e.type === 'touchstart')) {
-            lastPointerTime = Date.now();
-          }
-          if (e && e.cancelable) e.preventDefault();
-          if (e) e.stopPropagation();
+        const fire = () => {
           const now = Date.now();
-          if (now - lastTriggerTime < 180) return;
+          if (now - lastTriggerTime < 220) return;
           lastTriggerTime = now;
-          el.classList.add('instant-active');
-          setTimeout(() => el.classList.remove('instant-active'), 110);
           item.fn();
         };
 
-        el.addEventListener('pointerdown', trigger, { passive: false });
-        el.addEventListener('touchstart', trigger, { passive: false });
-        el.onclick = trigger;
+        el.addEventListener('touchstart', (e) => {
+          moved = false;
+          cancelled = false;
+          lastTouchTime = Date.now();
+          if (e.touches && e.touches[0]) {
+            sx = e.touches[0].clientX;
+            sy = e.touches[0].clientY;
+          }
+          el.classList.add('instant-active');
+        }, { passive: true });
+
+        el.addEventListener('touchmove', (e) => {
+          if (moved || !e.touches || !e.touches[0]) return;
+          if (Math.abs(e.touches[0].clientX - sx) > 10 || Math.abs(e.touches[0].clientY - sy) > 10) {
+            moved = true;
+            el.classList.remove('instant-active');
+          }
+        }, { passive: true });
+
+        const cancelTouch = () => {
+          cancelled = true;
+          el.classList.remove('instant-active');
+        };
+        el.addEventListener('touchcancel', cancelTouch, { passive: true });
+        el.addEventListener('pointercancel', cancelTouch, { passive: true });
+
+        el.addEventListener('touchend', (e) => {
+          lastTouchTime = Date.now();
+          el.classList.remove('instant-active');
+          if (!moved && !cancelled) {
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            fire();
+          }
+        }, { passive: false });
+
+        el.onclick = (e) => {
+          if (Date.now() - lastTouchTime < 600) {
+            if (e && e.cancelable) e.preventDefault();
+            if (e) e.stopPropagation();
+            return;
+          }
+          if (e && e.cancelable) e.preventDefault();
+          if (e) e.stopPropagation();
+          fire();
+        };
       });
     }
 
@@ -73,6 +105,23 @@
       });
     }
 
+    // Still on China time in Auto mode: ask the driver to pick the local time zone
+    // (shown in the settings card, and once as a short message after start).
+    var offlineTzHintShown = false;
+    function showOfflineTzChoiceHint(needsChoice) {
+      const desc = document.getElementById('desc-offline-time');
+      const dict = (typeof I18N !== 'undefined' && I18N[state.lang]) || (typeof I18N !== 'undefined' ? I18N['en'] : {});
+      if (desc) {
+        desc.innerText = needsChoice ? (dict['offline_tz_choose'] || 'Head unit is on China time: choose your time zone below')
+                                     : (dict['desc-offline-time'] || 'Prevent reverting to China time when offline');
+        desc.style.color = needsChoice ? '#fbbf24' : '';
+      }
+      if (needsChoice && !offlineTzHintShown && typeof showLauncherToast === 'function') {
+        offlineTzHintShown = true;
+        showLauncherToast(dict['offline_tz_choose_toast'] || 'Clock: choose your time zone in Settings', 6000);
+      }
+    }
+
     window.onNativeClockSync = function (syncObj) {
       try {
         const parsed = typeof syncObj === 'string' ? JSON.parse(syncObj) : syncObj;
@@ -90,6 +139,7 @@
           state.offlineTzMode = parsed.tzMode || 'auto';
         }
         updateOfflineTimeUi(!!parsed.guardEnabled, parsed.tzMode || 'auto');
+        showOfflineTzChoiceHint(!!parsed.needsChoice);
         if (typeof window.updateClock === 'function') window.updateClock();
       } catch (e) {}
     };
@@ -159,36 +209,12 @@
         const displayTimeDigits = fmtDigits(timeDigits);
 
         const elDate = document.getElementById('sb-date-text');
-        if (elDate) elDate.innerText = fullDateStr;
-
-        const elSbTime = document.getElementById('sb-clock-digits');
-        const elSbAmpm = document.getElementById('sb-clock-ampm');
-        if (elSbTime) elSbTime.innerText = displayTimeDigits;
-        if (elSbAmpm) elSbAmpm.innerText = ampmStr;
+        if (elDate && elDate.textContent !== fullDateStr) elDate.textContent = fullDateStr;
 
         const elTime = document.getElementById('clock-digits');
         const elAmpm = document.getElementById('clock-ampm');
-        const elMonthDay = document.getElementById('clock-month-day');
-        const elWeekday = document.getElementById('clock-weekday');
-        if (elTime) elTime.innerText = displayTimeDigits;
-        if (elAmpm) elAmpm.innerText = ampmStr;
-        if (elMonthDay) elMonthDay.innerText = monthDayStr;
-        if (elWeekday) elWeekday.innerText = dayStr;
-
-        const sbCenterClock = document.getElementById('sb-center-clock');
-        if (sbCenterClock) {
-          const isClockHidden = document.body.classList.contains('launcher-clock-hidden');
-          const isLauncherClockVisible = !isClockHidden && elTime && (elTime.offsetParent !== null) && (window.getComputedStyle(elTime).display !== 'none');
-          if (isLauncherClockVisible) {
-            sbCenterClock.style.opacity = '0';
-            sbCenterClock.style.visibility = 'hidden';
-            sbCenterClock.style.pointerEvents = 'none';
-          } else {
-            sbCenterClock.style.opacity = '1';
-            sbCenterClock.style.visibility = 'visible';
-            sbCenterClock.style.pointerEvents = 'auto';
-          }
-        }
+        if (elTime && elTime.textContent !== displayTimeDigits) elTime.textContent = displayTimeDigits;
+        if (elAmpm && elAmpm.textContent !== ampmStr) elAmpm.textContent = ampmStr;
       }
       window.updateClock = updateClock;
       updateClock();
@@ -540,16 +566,11 @@
       const isRightFlashing = (state.flashers.right || state.flashers.hazard) && flasherPhase;
       const isHazardFlashing = state.flashers.hazard && flasherPhase;
 
-      const btnTurnL = document.getElementById('btn-lgt-turn-l');
       const btnHazard = document.getElementById('btn-lgt-hazard');
       const btnFog = document.getElementById('btn-lgt-fog');
       const btnDipped = document.getElementById('btn-lgt-dipped');
       const btnPos = document.getElementById('btn-lgt-pos');
       const btnMain = document.getElementById('btn-lgt-main');
-      const btnTurnR = document.getElementById('btn-lgt-turn-r');
-
-      if (btnTurnL) btnTurnL.classList.toggle('active', isLeftFlashing);
-      if (btnTurnR) btnTurnR.classList.toggle('active', isRightFlashing);
       if (btnHazard) btnHazard.classList.toggle('active', isHazardFlashing);
       if (btnFog) btnFog.classList.toggle('active', state.lights.fog);
       if (btnDipped) btnDipped.classList.toggle('active', state.lights.dipped);
@@ -580,7 +601,7 @@
     }
 
     function closeTpmsModal(e) {
-      if (!e || e.target.id === 'tpms-modal' || (e.target.classList && e.target.classList.contains('modal-close'))) {
+      if (!e || e.target.id === 'tpms-modal') {
         const modal = document.getElementById('tpms-modal');
         if (!modal || modal.style.display === 'none') return;
         const box = modal.querySelector('.modal-box');
@@ -633,7 +654,11 @@
         try { return JSON.parse(window.AndroidBridge.getTripData() || '{}'); } catch (e) { return {}; }
       }
       // Desktop browser preview: example numbers.
-      return { a: { km: 42, minutes: 51, fuelL: 3.1, avg: 7.4 }, b: { km: 3, minutes: 9, fuelL: 0.5, avg: null }, live: false };
+      return {
+        a: { km: 42, minutes: 51, fuelL: 3.1, avg: 7.4, avgSpeed: 49, maxSpeed: 108 },
+        b: { km: 3, minutes: 9, fuelL: 0.5, avg: null, avgSpeed: 20, maxSpeed: 54 },
+        live: false
+      };
     }
 
     function tripTime(minutes, d) {
@@ -651,11 +676,14 @@
       const L = window.toLangDigits;
       const price = getFuelPrice();
       const fuel = typeof t.fuelL === 'number' ? t.fuelL : 0;
+      const spdUnit = d['speed_unit'] || 'km/h';
       const rows = [
         [d['trip_km'], L(t.km || 0) + ' ' + d['trip_kmu']],
         [d['trip_time'], tripTime(t.minutes, d)],
         [d['trip_fuel'], L(fuel.toFixed(1)) + ' ' + d['trip_l']],
         [d['trip_avg'], (typeof t.avg === 'number') ? L(t.avg.toFixed(1)) + ' L/100' : d['trip_after5']],
+        [d['trip_avg_speed'] || 'Avg speed', L(Math.round(t.avgSpeed || 0)) + ' ' + spdUnit],
+        [d['trip_max_speed'] || 'Max speed', L(Math.round(t.maxSpeed || 0)) + ' ' + spdUnit],
         [d['trip_cost'], price > 0 ? L((fuel * price).toFixed(2)) : d['trip_noprice']]
       ];
       col.textContent = '';
@@ -709,12 +737,30 @@
       if (box) { box.classList.toggle('rtl-mode', ar); box.classList.toggle('ltr-mode', !ar); }
       const input = document.getElementById('trip-fuel-price');
       if (input) { const p = getFuelPrice(); input.value = p > 0 ? String(p) : ''; }
+      const chkAutoReset = document.getElementById('chk-trip-a-auto-reset');
+      if (chkAutoReset) chkAutoReset.checked = !!state.tripAAutoReset;
       refreshTripModal();
       modal.style.display = 'flex';
       if (tripRefreshTimer) clearInterval(tripRefreshTimer);
       tripRefreshTimer = setInterval(refreshTripModal, 5000);
     }
     window.openTripModal = openTripModal;
+
+    function onTripAAutoResetChanged(checked) {
+      state.tripAAutoReset = !!checked;
+      try {
+        const raw = (window.AndroidBridge && window.AndroidBridge.getSettings) ? window.AndroidBridge.getSettings()
+          : localStorage.getItem('shine_cockpit_settings');
+        const obj = raw ? JSON.parse(raw) : {};
+        obj.tripAAutoReset = state.tripAAutoReset;
+        const json = JSON.stringify(obj);
+        localStorage.setItem('shine_cockpit_settings', json);
+        if (window.AndroidBridge && window.AndroidBridge.saveSettings) {
+          window.AndroidBridge.saveSettings(json);
+        }
+      } catch (e) {}
+    }
+    window.onTripAAutoResetChanged = onTripAAutoResetChanged;
 
     function closeTripModal(e) {
       if (e && e.target && e.target.id !== 'trip-modal') return;
@@ -731,7 +777,7 @@
     }
 
     function closeTpmsResetConfirm(e) {
-      if (!e || e.target.id === 'tpms-confirm-modal' || e.target.classList.contains('modal-close')) {
+      if (!e || e.target.id === 'tpms-confirm-modal') {
         const modal = document.getElementById('tpms-confirm-modal');
         if (modal) modal.style.display = 'none';
       }
@@ -785,6 +831,11 @@
       }
       const tpmsBox = document.querySelector('#tpms-modal .modal-box');
       if (tpmsBox) tpmsBox.classList.toggle('tpms-warn-state', !!hasWarn);
+      const anyCorner = !!(state.tpmsWarnings.fl || state.tpmsWarnings.fr || state.tpmsWarnings.rl || state.tpmsWarnings.rr);
+      ['fl', 'fr', 'rl', 'rr'].forEach(function (pos) {
+        const icon = document.getElementById('tpms-card-icon-' + pos);
+        if (icon) icon.classList.toggle('warn', !!(state.tpmsWarnings[pos] || (state.tpmsSystemWarn && !anyCorner)));
+      });
       const cardStat = document.getElementById('tpms-card-status-text');
       const cardDot = document.getElementById('tpms-status-dot');
       if (cardStat && !state.tpmsResetJustDone) {
@@ -938,6 +989,30 @@
 
 
     let _cachedAvailableApps = null;
+    window.onInstalledAppsChanged = function() {
+      _cachedAvailableApps = null;
+      if (typeof renderQuickAppsDeck === 'function') renderQuickAppsDeck();
+      const quickModal = document.getElementById('quick-app-select-modal');
+      if (quickModal && quickModal.style.display === 'flex') {
+        const allApps = getAllAvailableApps();
+        _quickAppsSource = allApps;
+        const searchInput = document.getElementById('quick-app-search');
+        const q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+        const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
+        const filtered = q
+          ? allApps.filter(a => (((a.name || '') + ' ' + (a.pkg || '')).toLowerCase()).indexOf(q) >= 0)
+          : allApps;
+        if (typeof renderQuickAppGrid === 'function') renderQuickAppGrid(filtered, isAr);
+      }
+      const settingsModal = document.getElementById('settings-modal');
+      if (settingsModal && settingsModal.style.display === 'flex' && typeof renderRamExcludeList === 'function') {
+        renderRamExcludeList();
+      }
+      if (document.body.classList.contains('sw-studio-open') && window.AndroidBridge && typeof window.AndroidBridge.getShineWaveExternalApps === 'function') {
+        window.AndroidBridge.getShineWaveExternalApps();
+      }
+    };
+    let _quickAppsSource = [];
     function getAllAvailableApps() {
       if (_cachedAvailableApps) return _cachedAvailableApps;
       let apps = [];
@@ -1031,11 +1106,6 @@
     }
 
     function triggerNavBack() {
-      const appDrawer = document.getElementById('app-drawer-overlay');
-      if (appDrawer && (appDrawer.classList.contains('active') || appDrawer.style.display === 'flex')) {
-        closeAppDrawer();
-        return;
-      }
       const settingsModal = document.getElementById('settings-modal');
       if (settingsModal && settingsModal.style.display === 'flex') {
         closeSettings();
@@ -1057,7 +1127,6 @@
     }
 
     function triggerNavHome() {
-      closeAppDrawer();
       closeSettings();
       closeSunroofModal();
       closeTpmsModal();
@@ -1074,101 +1143,161 @@
       }
     }
 
-    function openAppDrawer() {
-      const overlay = document.getElementById('app-drawer-overlay');
-      const grid = document.getElementById('app-drawer-grid');
-      const countEl = document.getElementById('app-drawer-count');
-      if (!overlay || !grid) return;
-
-      const apps = getAllAvailableApps();
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
-
-      if (countEl) {
-        countEl.textContent = window.toLangDigits(apps.length);
-      }
-
-      grid.innerHTML = '';
-      apps.forEach(app => {
-        const item = document.createElement('div');
-        item.className = 'app-drawer-item';
-
-        let iconHtml = '';
-        if (app.icon && app.icon.startsWith('data:image')) {
-          // escapeHtml(): app names come from installed apps, so treat them as plain text.
-          iconHtml = `<img class="app-drawer-icon-img" src="${app.icon}" alt="${escapeHtml(app.name)}" />`;
-        } else if (app.svg) {
-          iconHtml = app.svg;
-        } else if (app.iconGlyph) {
-          iconHtml = `<span class="app-drawer-icon-fallback">${app.iconGlyph}</span>`;
-        } else {
-          const letter = (app.name || 'A').charAt(0).toUpperCase();
-          iconHtml = `<span class="app-drawer-icon-fallback">${escapeHtml(letter)}</span>`;
-        }
-
-        const rawLabel = (isAr && app.nameAr) ? app.nameAr : app.name;
-        const labelText = window.localizeAppName(app.pkg, rawLabel, isAr);
-        item.innerHTML = `
-          <div class="app-drawer-icon-wrap">${iconHtml}</div>
-          <div class="app-drawer-label">${escapeHtml(labelText)}</div>
-        `;
-        bindScrollSafeTap(item, () => {
-          closeAppDrawer();
-          launchDockApp(app.pkg);
-        });
-        grid.appendChild(item);
-      });
-
-      overlay.style.display = 'flex';
-      requestAnimationFrame(() => {
-        overlay.classList.add('active');
-      });
-      requestRender();
-    }
-
-    function closeAppDrawer(e) {
-      const overlay = document.getElementById('app-drawer-overlay');
-      if (!overlay) return;
-      if (!e || e.target === overlay || e.target.classList.contains('app-drawer-close-btn')) {
-        overlay.classList.remove('active');
-        setTimeout(() => {
-          overlay.style.display = 'none';
-          requestRender();
-        }, 220);
-      }
-    }
+    window.onCleanMemoryResult = function(res) {
+      try {
+        const parsed = (typeof res === 'string') ? JSON.parse(res) : res;
+        showCleanMemoryToast(parsed);
+      } catch (e) {}
+    };
 
     function cleanAllAppsMemory() {
-      // Shows only what really happened: the real amount freed, no number when it is 0,
-      // and an honest message when the cleanup could not run. Music and maps apps are kept open.
-      const ar = state.lang === 'ar';
-      let ok = false;
-      let freedMb = 0;
       if (window.AndroidBridge && typeof window.AndroidBridge.cleanMemory === 'function') {
         try {
           const res = JSON.parse(window.AndroidBridge.cleanMemory());
-          ok = !!(res && res.ok);
-          freedMb = (res && res.freedMb > 0) ? Math.round(res.freedMb) : 0;
+          if (res && res.async) return;
+          showCleanMemoryToast(res);
+          return;
         } catch (e) {}
       }
+      showCleanMemoryToast(null);
+    }
+
+    function showCleanMemoryToast(res) {
+      const ar = state.lang === 'ar';
+      const ru = state.lang === 'ru';
+      let ok = false;
+      let freedMb = 0;
+      let availMb = 0;
+      let totalMb = 0;
+      if (res && typeof res === 'object') {
+        ok = !!(res && res.ok);
+        try {
+
+
+          freedMb = (res && res.freedMb > 0) ? Math.round(res.freedMb) : 0;
+          availMb = (res && res.availMb > 0) ? res.availMb : 0;
+          totalMb = (res && res.totalMb > 0) ? res.totalMb : 0;
+        } catch (e) {}
+      }
+      const L = window.toLangDigits;
+      const ramDetail = (totalMb > 0)
+        ? (ar
+            ? (' \u2022 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629 ' + L((availMb / 1024).toFixed(1)) + ' / ' + L((totalMb / 1024).toFixed(1)) + ' \u062C\u064A\u062C\u0627')
+            : (ru
+                ? (' \u2022 \u0421\u0432\u043E\u0431\u043E\u0434\u043D\u043E ' + (availMb / 1024).toFixed(1) + ' / ' + (totalMb / 1024).toFixed(1) + ' \u0413\u0411')
+                : (' \u2022 Free RAM ' + (availMb / 1024).toFixed(1) + ' GB / ' + (totalMb / 1024).toFixed(1) + ' GB')))
+        : '';
       let msg;
       if (!window.AndroidBridge) {
-        msg = ar ? '\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629 (\u0645\u0639\u0627\u064A\u0646\u0629)' : '\u2713 Background Apps Closed (preview)';
+        msg = ar
+          ? '\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 \u0661\u0660\u0660 \u0645\u064A\u062C\u0627 \u2022 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629 \u0661.\u0665 / \u0663.\u0660 \u062C\u064A\u062C\u0627 (\u0645\u0639\u0627\u064A\u0646\u0629)'
+          : (ru
+              ? '\u2713 \u041E\u0447\u0438\u0449\u0435\u043D\u043E 100 \u041C\u0411 \u2022 \u0421\u0432\u043E\u0431\u043E\u0434\u043D\u043E 1.5 / 3.0 \u0413\u0411 (\u043F\u0440\u0435\u0434\u043F\u0440.)'
+              : '\u2713 Cleaned 100 MB \u2022 Free RAM 1.5 GB / 3.0 GB (preview)');
       } else if (!ok) {
-        msg = ar ? '\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0622\u0646' : "Couldn't free memory right now";
+        msg = ar ? '\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0622\u0646'
+          : (ru ? '\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u043F\u0430\u043C\u044F\u0442\u044C' : "Couldn't free memory right now");
       } else if (freedMb > 0) {
         msg = ar
-          ? ('\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0648\u062A\u062D\u0631\u064A\u0631 ' + window.toLangDigits(freedMb) + ' \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A')
-          : ('\u2713 Background Apps Closed \u2022 Freed ' + freedMb + ' MB RAM');
+          ? ('\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 ' + L(freedMb) + ' \u0645\u064A\u062C\u0627' + ramDetail)
+          : (ru
+              ? ('\u2713 \u041E\u0447\u0438\u0449\u0435\u043D\u043E ' + freedMb + ' \u041C\u0411' + ramDetail)
+              : ('\u2713 Cleaned ' + freedMb + ' MB' + ramDetail));
       } else {
-        msg = ar ? '\u2713 \u062A\u0645 \u0625\u063A\u0644\u0627\u0642 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062E\u0644\u0641\u064A\u0629' : '\u2713 Background Apps Closed';
+        msg = (ar ? '\u2713 \u062A\u0645 \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A'
+          : (ru ? '\u2713 \u041F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u0437\u0430\u043A\u0440\u044B\u0442\u044B' : '\u2713 Background Apps Closed')) + ramDetail;
       }
-      showLauncherToast(msg, 2600);
+      showLauncherToast(msg, 3400);
     }
+
+    function getRamExcludedPkgs() {
+      try {
+        const raw = (window.AndroidBridge && window.AndroidBridge.getRamCleanExcludedApps)
+          ? window.AndroidBridge.getRamCleanExcludedApps()
+          : localStorage.getItem('shine_ram_excluded_apps');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.filter(Boolean) : [];
+      } catch (e) { return []; }
+    }
+
+    function saveRamExcludedPkgs(pkgs) {
+      const json = JSON.stringify(pkgs);
+      try { localStorage.setItem('shine_ram_excluded_apps', json); } catch (e) {}
+      if (window.AndroidBridge && window.AndroidBridge.setRamCleanExcludedApps) {
+        try { window.AndroidBridge.setRamCleanExcludedApps(json); } catch (e) {}
+      }
+    }
+
+    function renderRamExcludeList() {
+      const list = document.getElementById('ram-exclude-list');
+      if (!list) return;
+      const excluded = new Set(getRamExcludedPkgs());
+      const ar = state.lang === 'ar';
+      const skip = { vehicle: true, clean: true, 'com.titan.pip': true };
+      const apps = getAllAvailableApps().filter(function (a) { return a && a.pkg && !skip[a.pkg]; });
+      list.textContent = '';
+      apps.forEach(function (app) {
+        const checked = excluded.has(app.pkg);
+        const row = document.createElement('div');
+        row.className = 'ram-exclude-item' + (checked ? ' checked' : '');
+        row.onclick = function () { toggleRamExcludedApp(app.pkg); };
+        const info = document.createElement('div');
+        const nameEl = document.createElement('div');
+        nameEl.className = 'ram-exclude-name';
+        nameEl.textContent = (ar && app.nameAr) ? app.nameAr : (app.name || app.pkg);
+        const pkgEl = document.createElement('div');
+        pkgEl.className = 'ram-exclude-pkg';
+        pkgEl.textContent = app.pkg;
+        info.appendChild(nameEl);
+        info.appendChild(pkgEl);
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = checked;
+        chk.style.width = '22px';
+        chk.style.height = '22px';
+        chk.style.pointerEvents = 'none';
+        row.appendChild(info);
+        row.appendChild(chk);
+        list.appendChild(row);
+      });
+    }
+
+    function toggleRamExcludedApp(pkg) {
+      const pkgs = getRamExcludedPkgs();
+      const idx = pkgs.indexOf(pkg);
+      if (idx === -1) pkgs.push(pkg);
+      else pkgs.splice(idx, 1);
+      saveRamExcludedPkgs(pkgs);
+      renderRamExcludeList();
+    }
+
+    function openRamExcludeModal() {
+      const modal = document.getElementById('ram-exclude-modal');
+      if (!modal) return;
+      renderRamExcludeList();
+      modal.style.display = 'flex';
+    }
+    window.openRamExcludeModal = openRamExcludeModal;
+
+    function closeRamExcludeModal(e) {
+      if (!e || e.target.id === 'ram-exclude-modal') {
+        const modal = document.getElementById('ram-exclude-modal');
+        if (modal) modal.style.display = 'none';
+      }
+    }
+    window.closeRamExcludeModal = closeRamExcludeModal;
 
     // Back button handler for Android Home Launcher
     window.onLauncherBackPressed = function() {
+      const swOv = document.getElementById('sw-studio-overlay');
+      if (swOv && swOv.classList.contains('active') && typeof window.closeShineWaveStudio === 'function') {
+        window.closeShineWaveStudio();
+        return;
+      }
       closeQuickAppModal();
       closeCreditsModal();
+      closeRamExcludeModal();
+      closeWeatherForecastModal();
       closeSettings();
       closeFuelWarning();
       closeTripModal();
@@ -1176,7 +1305,6 @@
       closeTpmsResetConfirm();
       closeTpmsModal();
       closeSunroofModal();
-      closeAppDrawer();
       if (typeof window.closeConnectivityModal === 'function') window.closeConnectivityModal(); if (typeof window.closeShineWaveStudio === 'function') window.closeShineWaveStudio();
     };
 
@@ -1236,15 +1364,51 @@
             </div>
           `;
 
-          const onSlotTap = (e) => {
-            e.stopPropagation();
-            if (e.cancelable) e.preventDefault();
+          let sx = 0, sy = 0;
+          let moved = false;
+          let cancelled = false;
+          let lastTouchTime = 0;
+
+          tile.addEventListener('touchstart', (e) => {
+            moved = false;
+            cancelled = false;
+            lastTouchTime = Date.now();
+            if (e.touches && e.touches[0]) {
+              sx = e.touches[0].clientX;
+              sy = e.touches[0].clientY;
+            }
+          }, { passive: true });
+
+          tile.addEventListener('touchmove', (e) => {
+            if (moved || !e.touches || !e.touches[0]) return;
+            if (Math.abs(e.touches[0].clientX - sx) > 10 || Math.abs(e.touches[0].clientY - sy) > 10) {
+              moved = true;
+            }
+          }, { passive: true });
+
+          const cancelEmpty = () => { cancelled = true; };
+          tile.addEventListener('touchcancel', cancelEmpty, { passive: true });
+          tile.addEventListener('pointercancel', cancelEmpty, { passive: true });
+
+          tile.addEventListener('touchend', (e) => {
+            lastTouchTime = Date.now();
+            if (!moved && !cancelled) {
+              if (e.cancelable) e.preventDefault();
+              e.stopPropagation();
+              openQuickAppPicker(index);
+            }
+          }, { passive: false });
+
+          tile.onclick = (e) => {
+            if (Date.now() - lastTouchTime < 600) {
+              if (e && e.cancelable) e.preventDefault();
+              if (e) e.stopPropagation();
+              return;
+            }
+            if (e) e.stopPropagation();
+            if (e && e.cancelable) e.preventDefault();
             openQuickAppPicker(index);
           };
-
-          tile.addEventListener('pointerdown', onSlotTap);
-          tile.addEventListener('touchstart', onSlotTap, { passive: false });
-          tile.onclick = onSlotTap;
         } else {
           let matched = allApps.find(a => a && a.pkg && (
             a.pkg.toLowerCase() === (slot.pkg || '').toLowerCase() ||
@@ -1270,51 +1434,82 @@
 
           let pressTimer = null;
           let isLongPress = false;
+          let wasMoved = false;
+          let wasCancelled = false;
+          let lastTouchTime = 0;
           let startX = 0, startY = 0;
+
+          const clearPress = () => {
+            if (pressTimer) {
+              clearTimeout(pressTimer);
+              pressTimer = null;
+            }
+          };
 
           tile.addEventListener('touchstart', (e) => {
             isLongPress = false;
+            wasMoved = false;
+            wasCancelled = false;
+            lastTouchTime = Date.now();
+            clearPress();
             if (e.touches && e.touches[0]) {
               startX = e.touches[0].clientX;
               startY = e.touches[0].clientY;
             }
             pressTimer = setTimeout(() => {
-              isLongPress = true;
-              openQuickAppPicker(index);
+              pressTimer = null;
+              if (!wasMoved && !wasCancelled) {
+                isLongPress = true;
+                openQuickAppPicker(index);
+              }
             }, 600);
           }, { passive: true });
 
           tile.addEventListener('touchmove', (e) => {
-            if (!pressTimer) return;
             if (e.touches && e.touches[0]) {
               const dx = Math.abs(e.touches[0].clientX - startX);
               const dy = Math.abs(e.touches[0].clientY - startY);
-              if (dx > 12 || dy > 12) {
-                clearTimeout(pressTimer);
-                pressTimer = null;
+              if (dx > 10 || dy > 10) {
+                wasMoved = true;
+                clearPress();
               }
             }
           }, { passive: true });
 
+          const onCancelTile = () => {
+            wasCancelled = true;
+            clearPress();
+          };
+          tile.addEventListener('touchcancel', onCancelTile, { passive: true });
+          tile.addEventListener('pointercancel', onCancelTile, { passive: true });
+
           tile.addEventListener('touchend', (e) => {
-            if (pressTimer) {
-              clearTimeout(pressTimer);
-              pressTimer = null;
-            }
-            if (!isLongPress) {
+            lastTouchTime = Date.now();
+            clearPress();
+            if (!isLongPress && !wasMoved && !wasCancelled) {
+              if (e.cancelable) e.preventDefault();
+              e.stopPropagation();
               launchDockApp(slot.pkg || slot.key);
             }
-          });
+          }, { passive: false });
 
           tile.addEventListener('click', (e) => {
-            if (!isLongPress) {
+            if (Date.now() - lastTouchTime < 600) {
+              if (e && e.cancelable) e.preventDefault();
+              return;
+            }
+            if (!isLongPress && !wasMoved && !wasCancelled) {
               launchDockApp(slot.pkg || slot.key);
             }
           });
 
           tile.addEventListener('contextmenu', (e) => {
             e.preventDefault();
-            openQuickAppPicker(index);
+            if (!wasMoved && !wasCancelled && !isLongPress) {
+              isLongPress = true;
+              clearPress();
+              openQuickAppPicker(index);
+            }
           });
         }
 
@@ -1345,22 +1540,11 @@
       return '<svg viewBox="0 0 100 100" width="56" height="56"><circle cx="50" cy="50" r="38" fill="none" stroke="#bae6fd" stroke-width="4" opacity="0.65"/><rect x="36" y="36" width="28" height="28" rx="6" fill="#bae6fd"/></svg>';
     }
 
-    function openQuickAppPicker(slotIndex) {
-      currentEditingSlot = slotIndex;
-      const modal = document.getElementById('quick-app-select-modal');
+    function renderQuickAppGrid(list, isAr) {
       const grid = document.getElementById('quick-app-picker-grid');
-      const titleEl = document.getElementById('quick-app-modal-title');
-      if (!modal || !grid) return;
-
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
-      if (titleEl) {
-        titleEl.textContent = isAr ? 'اختر التطبيق' : 'Choose Application';
-      }
-
-      const allApps = getAllAvailableApps();
-
+      if (!grid) return;
       grid.innerHTML = '';
-      allApps.forEach(app => {
+      (list || []).forEach(app => {
         const item = document.createElement('div');
         item.className = 'picker-app-item';
 
@@ -1386,6 +1570,45 @@
 
         grid.appendChild(item);
       });
+    }
+
+    function openQuickAppPicker(slotIndex) {
+      currentEditingSlot = slotIndex;
+      const modal = document.getElementById('quick-app-select-modal');
+      const grid = document.getElementById('quick-app-picker-grid');
+      const titleEl = document.getElementById('quick-app-modal-title');
+      const searchInput = document.getElementById('quick-app-search-input');
+      if (!modal || !grid) return;
+
+      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
+      if (titleEl) {
+        titleEl.textContent = isAr ? 'اختر التطبيق' : 'Choose Application';
+      }
+
+      const allApps = getAllAvailableApps();
+      _quickAppsSource = allApps;
+
+      if (searchInput) {
+        searchInput.value = '';
+        try {
+          searchInput.placeholder = (I18N[state.lang] || I18N['en'] || {})['quick-search-ph'] || (isAr ? 'ابحث عن تطبيق…' : 'Search apps…');
+        } catch (e) {
+          searchInput.placeholder = isAr ? 'ابحث عن تطبيق…' : 'Search apps…';
+        }
+        if (!searchInput.getAttribute('data-quick-search-bound')) {
+          searchInput.setAttribute('data-quick-search-bound', '1');
+          searchInput.addEventListener('input', () => {
+            const q = (searchInput.value || '').trim().toLowerCase();
+            const source = _quickAppsSource || [];
+            const filtered = q
+              ? source.filter(a => (((a.name || '') + ' ' + (a.pkg || '')).toLowerCase()).indexOf(q) >= 0)
+              : source;
+            renderQuickAppGrid(filtered, isAr);
+          });
+        }
+      }
+
+      renderQuickAppGrid(allApps, isAr);
 
       modal.style.display = 'flex';
       requestRender();
@@ -1417,7 +1640,7 @@
     function closeQuickAppModal(e) {
       const modal = document.getElementById('quick-app-select-modal');
       if (!modal) return;
-      if (!e || e.target === modal || e.target.classList.contains('modal-close')) {
+      if (!e || e.target === modal) {
         modal.style.display = 'none';
         currentEditingSlot = -1;
         requestRender();
@@ -1429,19 +1652,245 @@
 /* ========================================================
        SETTINGS MODAL & PERSISTENCE
        ======================================================== */
+    function refreshVersionBadge() {
+      const badge = document.getElementById('lbl-current-version');
+      if (!badge) return;
+      let ver = '2.2.1';
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionName === 'function') {
+        try {
+          const v = window.AndroidBridge.getAppVersionName();
+          if (v) ver = String(v).trim();
+        } catch (e) {}
+      }
+      const d = I18N[state.lang] || I18N['en'];
+      const tpl = d['current_ver_tpl'] || 'Current v{v}';
+      badge.textContent = tpl.replace('{v}', window.toLangDigits(ver));
+    }
+    window.refreshVersionBadge = refreshVersionBadge;
+
+    /* ========================================================
+       SETTINGS ACCORDION — expand / collapse cards with extras
+       Cards listed below are collapsed by default; state persists
+       in localStorage. Master switches hide the chevron and force
+       the card collapsed while off.
+       ======================================================== */
+    var SETTINGS_EXPANDERS = [
+      { labelId: 'lbl-bg-3d', key: 'bg3d' },
+      { labelId: 'lbl-bg-wp', key: 'bgwp' },
+      { labelId: 'lbl-weather', key: 'weather' },
+      { labelId: 'lbl-fuel-warn', key: 'fuel' },
+      { labelId: 'lbl-tyre-warn', key: 'tyre' },
+      { labelId: 'lbl-speed-alert', key: 'speed' }
+    ];
+    function titanGetExpanderCard(labelId) {
+      var el = document.getElementById(labelId);
+      if (!el) return null;
+      return el.closest('.lock-control-card.win11-expander');
+    }
+    function titanReadExpanderState(key, fallback) {
+      try {
+        var o = JSON.parse(localStorage.getItem('titan.settings.expanders.v1') || '{}');
+        return (o && o[key] === true);
+      } catch (e) { return fallback === true; }
+    }
+    function titanWriteExpanderState(key, open) {
+      try {
+        var o = JSON.parse(localStorage.getItem('titan.settings.expanders.v1') || '{}');
+        if (!o || typeof o !== 'object') o = {};
+        o[key] = (open === true);
+        localStorage.setItem('titan.settings.expanders.v1', JSON.stringify(o));
+      } catch (e) {}
+    }
+    function titanSetExpanderAria(card, open) {
+      var head = card ? card.querySelector(':scope > .win11-expander-head') : null;
+      if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var chev = head ? head.querySelector('.win11-expander-chev') : null;
+      if (chev) chev.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function titanApplyExpanderState(card, open) {
+      if (!card) return;
+      card.classList.toggle('open', !!open);
+      titanSetExpanderAria(card, open);
+    }
+    function titanSyncMasterExpander(card, key, masterOn) {
+      if (!card) return false;
+      card.classList.toggle('master-off', !masterOn);
+      var head = card.querySelector(':scope > .win11-expander-head');
+      var chevron = head ? head.querySelector('.win11-expander-chev') : null;
+      if (chevron) chevron.style.display = masterOn ? '' : 'none';
+      var open = masterOn ? titanReadExpanderState(key, false) : false;
+      card.classList.toggle('open', open);
+      titanSetExpanderAria(card, open);
+      if (key) titanWriteExpanderState(key, open);
+      return open;
+    }
+    function initSettingsExpanders() {
+      SETTINGS_EXPANDERS.forEach(function (def) {
+        var card = titanGetExpanderCard(def.labelId);
+        if (!card) return;
+        var head = card.querySelector(':scope > .win11-expander-head');
+        if (!head) return;
+        head.addEventListener('click', function (e) {
+          if (card.classList.contains('master-off')) return;
+          var t = e.target;
+          if (t && t.closest) {
+            if (t.closest('button') || t.closest('input') || t.closest('select') || t.closest('textarea') || t.closest('label') || t.closest('.switch') || t.closest('.settings-btn') || t.closest('.fuel-step-btn') || t.closest('.speed-pill-btn') || t.closest('.tz-pill-btn')) return;
+          }
+          var open = !card.classList.contains('open');
+          card.classList.toggle('open', open);
+          titanSetExpanderAria(card, open);
+          if (def.key) titanWriteExpanderState(def.key, open);
+        });
+        var masterChk = head.querySelector('.switch input[type="checkbox"]');
+        var chev = head.querySelector('.win11-expander-chev');
+        if (masterChk) {
+          var syncMasterState = function () {
+            var isOn = !!masterChk.checked;
+            card.classList.toggle('master-off', !isOn);
+            if (chev) chev.style.display = isOn ? '' : 'none';
+          };
+          syncMasterState();
+          masterChk.addEventListener('change', syncMasterState);
+        }
+        titanApplyExpanderState(card, titanReadExpanderState(def.key, false));
+      });
+    }
+    window.initSettingsExpanders = initSettingsExpanders;
+
+    /* ========================================================
+       ACCORDION HEADER SUMMARIES — current value while collapsed
+       ======================================================== */
+    function titanSetExpanderSummary(id, text) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text || '';
+      el.style.display = text ? '' : 'none';
+    }
+    function titanUpdateExpanderSummaries() {
+      var d = I18N[state.lang] || I18N['en'];
+      var sep = ' · ';
+      var L = function (n) {
+        return (typeof window.toLangDigits === 'function') ? window.toLangDigits(n) : String(n);
+      };
+      var off = d['sum_off'] || 'Off';
+      var on = d['sum_on'] || 'On';
+      var bgMode = (typeof bg3dMode === 'string') ? bg3dMode : 'dark';
+      var wpMode = (typeof wpBgMode === 'string') ? wpBgMode : 'same';
+
+      var bgKey = bgMode === 'light' ? 'bgmode_light'
+                : bgMode === 'auto' ? 'bgmode_auto' : 'bgmode_dark';
+      titanSetExpanderSummary('sum-bg-3d', d[bgKey] || bgMode);
+
+      var wpKey = wpMode === 'same' ? 'bgmode_same'
+                : wpMode === 'image' ? 'bgmode_image'
+                : wpMode === 'light' ? 'bgmode_light'
+                : wpMode === 'auto' ? 'bgmode_auto' : 'bgmode_dark';
+      var wpText = d[wpKey] || wpMode;
+      if (wpMode === 'image' && wpWallName) wpText += sep + wpWallName;
+      titanSetExpanderSummary('sum-bg-wp', wpText);
+
+      var wcfg = (typeof weatherConfig === 'function') ? weatherConfig() : {};
+      var weatherText;
+      if (!wcfg.enabled) weatherText = off;
+      else if (wcfg.city && wcfg.city.label) weatherText = wcfg.city.label;
+      else weatherText = d['sum_weather_nocity'] || 'Choose a city';
+      titanSetExpanderSummary('sum-weather', weatherText);
+
+      var levels = (typeof fuelWarnLevels !== 'undefined' && Array.isArray(fuelWarnLevels))
+        ? fuelWarnLevels : [25, 15];
+      var chkFuel = document.getElementById('chk-fuel-warn');
+      var fuelOn = chkFuel ? chkFuel.checked : true;
+      var pct = (state.lang === 'ar') ? '\u066A' : '%';
+      titanSetExpanderSummary('sum-fuel', fuelOn
+        ? (L(levels[0]) + pct + ' / ' + L(levels[1]) + pct)
+        : off);
+
+      var chkTyre = document.getElementById('chk-tyre-warn');
+      var chkTyreVoice = document.getElementById('chk-tyre-voice');
+      var tyreOn = chkTyre ? chkTyre.checked : true;
+      var tyreVoice = chkTyreVoice ? chkTyreVoice.checked : true;
+      titanSetExpanderSummary('sum-tyre', tyreOn
+        ? (on + sep + (tyreVoice ? (d['sum_voice_on'] || 'Voice on') : (d['sum_voice_off'] || 'Voice off')))
+        : off);
+
+      var chkSpeed = document.getElementById('chk-speed-alert');
+      var speedOn = chkSpeed ? chkSpeed.checked : false;
+      var limit = (typeof speedAlertLimit === 'number') ? speedAlertLimit : 120;
+      var mode = (typeof speedAlertMode === 'string') ? speedAlertMode : 'fixed';
+      var speedText;
+      if (!speedOn) speedText = off;
+      else if (mode === 'adaptive') speedText = d['sum_speed_road'] || 'Road limit (radar)';
+      else speedText = L(limit) + ' ' + (d['speed_unit'] || 'km/h') + sep + (d['sum_speed_fixed'] || 'Fixed limit');
+      titanSetExpanderSummary('sum-speed', speedText);
+    }
+    window.titanUpdateExpanderSummaries = titanUpdateExpanderSummaries;
+
+    function overlayPermissionGrantedJs() {
+      return (window.AndroidBridge && typeof window.AndroidBridge.isOverlayPermissionGranted === 'function')
+        ? !!window.AndroidBridge.isOverlayPermissionGranted() : true;
+    }
+    function refreshOverlayPermissionUi() {
+      const dict = I18N[state.lang] || I18N['en'];
+      const status = document.getElementById('overlay-perm-status');
+      const btn = document.getElementById('btn-overlay-perm-allow');
+      const granted = overlayPermissionGrantedJs();
+      if (status) {
+        status.innerText = granted
+          ? (dict['overlay_perm_allowed'] || 'Allowed')
+          : (dict['overlay_perm_not_allowed'] || 'Not allowed');
+      }
+      if (btn) {
+        btn.innerText = dict['btn-overlay-perm-allow'] || 'Allow';
+        btn.style.display = granted ? 'none' : '';
+      }
+    }
+    function requestOverlayPermissionFromSettings() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.requestOverlayPermission === 'function') {
+        try { window.AndroidBridge.requestOverlayPermission(); } catch (e) {}
+      }
+      setTimeout(refreshOverlayPermissionUi, 1200);
+    }
+    // One-time hint when a safety alert is switched on without overlay permission.
+    function titanMaybeShowOverlayHint() {
+      if (overlayPermissionGrantedJs()) return;
+      try {
+        if (localStorage.getItem('titan.overlayHintShown.v1') === '1') return;
+        localStorage.setItem('titan.overlayHintShown.v1', '1');
+      } catch (e) {}
+      const dict = I18N[state.lang] || I18N['en'];
+      // Keep the hint on screen: the enable toggle also schedules an auto-save
+      // toast 600 ms later, which would otherwise replace this longer message.
+      titanSuppressAutoSaveToastUntil = Date.now() + 6200;
+      if (typeof showLauncherToast === 'function') {
+        showLauncherToast(dict['overlay_perm_hint'] || 'Allow display over other apps so safety alerts can appear above navigation and music.', 5600);
+      }
+      refreshOverlayPermissionUi();
+    }
+    window.refreshOverlayPermissionUi = refreshOverlayPermissionUi;
+    window.requestOverlayPermissionFromSettings = requestOverlayPermissionFromSettings;
+    window.titanMaybeShowOverlayHint = titanMaybeShowOverlayHint;
+    window.addEventListener('focus', function () {
+      setTimeout(refreshOverlayPermissionUi, 300);
+    });
+
     function openSettings() {
+      refreshVersionBadge();
+      refreshOverlayPermissionUi();
+      if (typeof window.titanUpdateExpanderSummaries === 'function') window.titanUpdateExpanderSummaries();
+      if (typeof window.refreshWidgetPagesUi === 'function') window.refreshWidgetPagesUi();
+      if (typeof renderWeatherSettings === 'function') renderWeatherSettings();
       const modal = document.getElementById('settings-modal');
       if (modal) modal.style.display = 'flex';
-      // Halt 3D render completely while settings modal is open to ensure fluid touch response & zero GPU stutter
       if (typeof window.setCar3DFrozen === 'function') {
         window.setCar3DFrozen(true);
       }
     }
 
     function closeSettings(e) {
-      if (!e || e.target.id === 'settings-modal' || e.target.classList.contains('modal-close')) {
+      if (!e || e.target.id === 'settings-modal') {
         closeCreditsModal();
-        const modal = document.getElementById('settings-modal');
+        /* closed */
+      const modal = document.getElementById('settings-modal');
         if (modal) modal.style.display = 'none';
         if (typeof window.setCar3DFrozen === 'function') {
           window.setCar3DFrozen(false);
@@ -1452,7 +1901,7 @@
     }
 
     function switchSettingsTab(tabKey) {
-      const tabs = ['locks', 'launcher', 'vehicle'];
+      const tabs = ['vehicle', 'appearance', 'alerts', 'system', 'support'];
       tabs.forEach(t => {
         const btn = document.getElementById('tab-btn-' + t);
         const pane = document.getElementById('tab-pane-' + t);
@@ -1463,6 +1912,483 @@
       requestRender();
     }
     window.switchSettingsTab = switchSettingsTab;
+
+    /* ========================================================
+       WINDOWS 11 FLUENT THEME (LIGHT / DARK / AUTO HEADLIGHTS) + ACCENT
+       ======================================================== */
+    const TITAN_PALETTE = [
+      { id: 'electric_blue', hex: '#38BDF8', title: 'Sky Blue' },
+      { id: 'mango',         hex: '#F5B700', title: 'Golden Yellow' },
+      { id: 'teal',          hex: '#00D4FF', title: 'Cyan Blue' },
+      { id: 'forest_green',  hex: '#8ED8A8', title: 'Sage Pistachio' },
+      { id: 'sport_orange',  hex: '#FF6B1A', title: 'Vibrant Orange' },
+      { id: 'crimson',       hex: '#F29CB0', title: 'Blush Rose' },
+      { id: 'deep_indigo',   hex: '#B7A6F6', title: 'Soft Lavender' },
+      { id: 'steel_grey',    hex: '#A6B8CC', title: 'Mist Slate' },
+      { id: 'obsidian',      hex: '#D9C5A7', title: 'Warm Sand' },
+      { id: 'snow_white',    hex: '#E8EDF3', title: 'Pearl Silk' }
+    ];
+    function _hexToRgb(hex) {
+      const h = String(hex || '#000000').replace('#', '');
+      return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
+    }
+    function _mixHex(h1, h2, t) {
+      const a = _hexToRgb(h1), b = _hexToRgb(h2);
+      const r = Math.round(a[0] + (b[0] - a[0]) * t);
+      const g = Math.round(a[1] + (b[1] - a[1]) * t);
+      const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+      return '#' + [r, g, bl].map(function (v) { return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join('');
+    }
+    const WIN11_ACCENTS = {};
+    const BG_TINTS = {};
+    TITAN_PALETTE.forEach(function (c) {
+      const rgb = _hexToRgb(c.hex);
+      const lightAcc = (c.id === 'snow_white') ? '#475569' : _mixHex(c.hex, '#1E293B', 0.28);
+      WIN11_ACCENTS[c.id] = { light: lightAcc, dark: c.hex, title: c.title };
+      const darkStops = (c.id === 'snow_white')
+        ? ['#1E242D', '#2D3644', '#434F61']
+        : [_mixHex('#000000', c.hex, 0.14), _mixHex('#000000', c.hex, 0.28), _mixHex('#000000', c.hex, 0.44)];
+      const lightStops = (c.id === 'snow_white')
+        ? ['#FFFFFF', '#F6F8FB', '#E8EDF3']
+        : [_mixHex('#FFFFFF', c.hex, 0.12), _mixHex('#FFFFFF', c.hex, 0.26), _mixHex('#FFFFFF', c.hex, 0.42)];
+      BG_TINTS[c.id] = { swatch: c.hex, dark: darkStops, light: lightStops, glow: rgb };
+    });
+    function normalizePaletteKey(key, fallback) {
+      const aliases = {
+        petrol: 'teal', cyan: 'teal', winblue: 'electric_blue', ocean: 'electric_blue', blue: 'electric_blue',
+        emerald: 'forest_green', green: 'forest_green', amber: 'mango', yellow: 'mango',
+        copper: 'sport_orange', orange: 'sport_orange', rose: 'crimson', red: 'crimson', pink: 'crimson',
+        violet: 'deep_indigo', indigo: 'deep_indigo', silver: 'steel_grey',
+        black: 'obsidian', white: 'snow_white'
+      };
+      const k = String(key || '').trim();
+      if (BG_TINTS[k]) return k;
+      if (aliases[k] && BG_TINTS[aliases[k]]) return aliases[k];
+      return fallback;
+    }
+
+    var uiThemeMode = 'dark';
+    var uiAccentId = 'electric_blue';
+    var autoHeadlightsOn = false;
+
+    function hexToRgbaSoft(hex) {
+      try {
+        const n = parseInt(hex.slice(1), 16);
+        return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',0.16)';
+      } catch (e) { return 'rgba(76,194,255,0.16)'; }
+    }
+
+    function renderAccentSwatches() {
+      const row = document.getElementById('accent-swatches-row');
+      if (!row) return;
+      if (!row.hasChildNodes()) {
+        TITAN_PALETTE.forEach(function (c) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'accent-swatch';
+          btn.setAttribute('data-accent', c.id);
+          btn.title = c.title;
+          btn.style.background = c.hex;
+          btn.onclick = function () { setUiAccent(c.id); };
+          row.appendChild(btn);
+        });
+      }
+      row.querySelectorAll('.accent-swatch').forEach(function (sw) {
+        sw.classList.toggle('active', sw.getAttribute('data-accent') === uiAccentId);
+      });
+    }
+
+    function applyUiTheme(skipNative) {
+      const isDark = (uiThemeMode === 'dark') || (uiThemeMode === 'auto' && autoHeadlightsOn);
+      document.documentElement.classList.toggle('win11-light', !isDark);
+      document.documentElement.classList.toggle('win11-dark', isDark);
+
+      uiAccentId = normalizePaletteKey(uiAccentId, 'electric_blue');
+      const pal = WIN11_ACCENTS[uiAccentId] || WIN11_ACCENTS.electric_blue;
+      const hex = isDark ? pal.dark : pal.light;
+      const accLum = hexLuminance(hex);
+      document.documentElement.style.setProperty('--w-accent', hex);
+      document.documentElement.style.setProperty('--w-accent-soft', hexToRgbaSoft(hex));
+      document.documentElement.style.setProperty('--w-accent-text', accLum >= 0.55 ? '#0A0A0A' : '#FFFFFF');
+
+      ['light', 'dark', 'auto'].forEach(function (m) {
+        const b = document.getElementById('theme-mode-' + m);
+        if (b) b.classList.toggle('active', uiThemeMode === m);
+      });
+      renderAccentSwatches();
+
+      state.uiThemeMode = uiThemeMode;
+      state.uiAccent = uiAccentId;
+      try {
+        localStorage.setItem('shine_ui_theme_mode', uiThemeMode);
+        localStorage.setItem('shine_ui_accent', uiAccentId);
+      } catch (e) {}
+
+      if (!skipNative && window.AndroidBridge && typeof window.AndroidBridge.setUiTheme === 'function') {
+        try { window.AndroidBridge.setUiTheme(uiThemeMode, uiAccentId, state.lang || 'en'); } catch (e) {}
+      }
+    }
+
+    function setUiThemeMode(mode) {
+      uiThemeMode = (mode === 'light' || mode === 'auto') ? mode : 'dark';
+      applyUiTheme(false);
+    }
+    window.setUiThemeMode = setUiThemeMode;
+
+    function setUiAccent(accentId) {
+      uiAccentId = normalizePaletteKey(accentId, 'electric_blue');
+      applyUiTheme(false);
+    }
+    window.setUiAccent = setUiAccent;
+
+    window.onAutoHeadlightTheme = function (headlightsOn) {
+      autoHeadlightsOn = !!headlightsOn;
+      if (uiThemeMode === 'auto') applyUiTheme(true);
+      if (bg3dMode === 'auto' || wpBgMode === 'auto') applyBackdropTheme(true);
+    };
+
+    window.syncUiThemeToNative = function () {
+      applyUiTheme(false);
+      applyBackdropTheme(false);
+    };
+
+    /* ========================================================
+       3D & WIDGET PAGES BACKDROP THEME + WALLPAPER PICKER
+       ======================================================== */
+    var bg3dMode = 'dark';
+    var bg3dTint = 'teal';
+    var wpBgMode = 'same';
+    var wpBgTint = 'teal';
+    var wpWallName = '';
+    try {
+      bg3dMode = localStorage.getItem('shine_bg3d_mode') || 'dark';
+      bg3dTint = normalizePaletteKey(localStorage.getItem('shine_bg3d_tint'), 'teal');
+      wpBgMode = localStorage.getItem('shine_wpbg_mode') || 'same';
+      wpBgTint = normalizePaletteKey(localStorage.getItem('shine_wpbg_tint'), 'teal');
+      wpWallName = localStorage.getItem('shine_wpbg_name') || '';
+    } catch (e) {}
+
+    function renderBgTintRow(rowId, activeKey, handlerName) {
+      const wrap = document.getElementById(rowId);
+      if (!wrap) return;
+      if (!wrap.hasChildNodes()) {
+        TITAN_PALETTE.forEach(function (c) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'bg-tint-dot';
+          btn.setAttribute('data-tint', c.id);
+          btn.title = c.title;
+          btn.style.background = c.hex;
+          btn.onclick = function () {
+            if (typeof window[handlerName] === 'function') window[handlerName](c.id);
+          };
+          wrap.appendChild(btn);
+        });
+      }
+      wrap.querySelectorAll('.bg-tint-dot').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-tint') === activeKey);
+      });
+    }
+
+    function updateWpImageStatusUi(hasWall) {
+      const el = document.getElementById('wpbg-image-status');
+      if (!el) return;
+      const ar = (state.lang === 'ar');
+      const ru = (state.lang === 'ru');
+      if (hasWall) {
+        el.textContent = wpWallName
+          ? ((ar ? 'الصورة: ' : (ru ? 'Фото: ' : 'Wallpaper: ')) + wpWallName)
+          : (ar ? 'تم ضبط خلفية مخصصة بنجاح' : (ru ? 'Фон установлен' : 'Custom wallpaper active'));
+      } else {
+        el.textContent = ar ? 'لم يتم اختيار صورة بعد' : (ru ? 'Фото не выбрано' : 'No image selected');
+      }
+    }
+
+    function hexLuminance(hex) {
+      const h = String(hex || '').replace('#', '').trim();
+      if (h.length !== 6) return 0;
+      const r = parseInt(h.slice(0, 2), 16);
+      const g = parseInt(h.slice(2, 4), 16);
+      const b = parseInt(h.slice(4, 6), 16);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+
+    function applyBackdropTheme(skipNative) {
+      bg3dTint = normalizePaletteKey(bg3dTint, 'teal');
+      wpBgTint = normalizePaletteKey(wpBgTint, 'teal');
+      const pal = BG_TINTS[bg3dTint] || BG_TINTS.teal;
+      const is3dDark = (bg3dMode === 'dark') || (bg3dMode === 'auto' && autoHeadlightsOn);
+      const darkCols = pal.dark;
+      const lightCols = pal.light;
+      const base = is3dDark ? '#000000' : '#F5F7FA';
+      const glow = pal.glow;
+      const topBgColor = darkCols[1];
+      const isTopLight = hexLuminance(topBgColor) >= 0.55;
+
+      document.documentElement.classList.toggle('bg-3d-light', !is3dDark);
+      document.documentElement.classList.toggle('top-hud-light-bg', isTopLight);
+      document.documentElement.classList.toggle('top-hud-dark-bg', !isTopLight);
+
+      const amb = document.querySelector('.bg-ambient-layer');
+      if (amb) {
+        amb.style.background = is3dDark
+          ? ('linear-gradient(180deg, ' + darkCols[1] + ' 0%, ' + darkCols[2] + ' 38%, ' + darkCols[1] + ' 68%, ' + darkCols[0] + ' 84%, #000000 97%, #000000 100%)')
+          : ('linear-gradient(180deg, ' + darkCols[1] + ' 0%, ' + darkCols[2] + ' 38%, ' + darkCols[1] + ' 58%, ' + lightCols[2] + ' 76%, ' + lightCols[0] + ' 89%, #F5F7FA 97%, #F5F7FA 100%)');
+      }
+
+      const glowEl = document.querySelector('.petroleum-ambient-glow');
+      if (glowEl) {
+        glowEl.style.background = 'radial-gradient(ellipse 68% 48% at 50% 52%, '
+          + 'rgba(' + glow[0] + ',' + glow[1] + ',' + glow[2] + ',0.42) 0%, '
+          + 'rgba(' + glow[0] + ',' + glow[1] + ',' + glow[2] + ',0.56) 28%, '
+          + 'rgba(' + glow[0] + ',' + glow[1] + ',' + glow[2] + ',0.34) 56%, '
+          + 'rgba(' + glow[0] + ',' + glow[1] + ',' + glow[2] + ',0.12) 82%, '
+          + 'transparent 100%)';
+      }
+
+      const fadeEl = document.querySelector('.bottom-seamless-gradient');
+      if (fadeEl) {
+        if (is3dDark) {
+          fadeEl.style.background = 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.12) 20%, rgba(0,0,0,0.35) 38%, rgba(0,0,0,0.72) 52%, rgba(0,0,0,0.94) 62%, #000000 72%, #000000 100%)';
+        } else {
+          fadeEl.style.background = 'linear-gradient(180deg, rgba(245,247,250,0) 0%, rgba(245,247,250,0.18) 20%, rgba(245,247,250,0.44) 38%, rgba(245,247,250,0.78) 52%, rgba(245,247,250,0.95) 62%, #F5F7FA 72%, #F5F7FA 100%)';
+        }
+      }
+
+      ['light', 'dark', 'auto'].forEach(function (m) {
+        const b = document.getElementById('bg3d-mode-' + m);
+        if (b) b.classList.toggle('active', bg3dMode === m);
+      });
+      ['same', 'light', 'dark', 'auto', 'image'].forEach(function (m) {
+        const b = document.getElementById('wpbg-mode-' + m);
+        if (b) b.classList.toggle('active', wpBgMode === m);
+      });
+
+      renderBgTintRow('bg3d-tints-row', bg3dTint, 'setBg3dTint');
+      const wpTintsRow = document.getElementById('wpbg-tints-row');
+      if (wpTintsRow) {
+        wpTintsRow.style.display = (wpBgMode !== 'same' && wpBgMode !== 'image') ? 'flex' : 'none';
+        renderBgTintRow('wpbg-tints-row', wpBgTint, 'setWpBgTint');
+      }
+      const wpImgRow = document.getElementById('wpbg-image-row');
+      if (wpImgRow) {
+        wpImgRow.style.display = (wpBgMode === 'image') ? 'flex' : 'none';
+      }
+      let hasWall = false;
+      if (window.AndroidBridge && typeof window.AndroidBridge.hasWidgetWallpaper === 'function') {
+        try { hasWall = !!window.AndroidBridge.hasWidgetWallpaper(); } catch (e) {}
+      }
+      updateWpImageStatusUi(hasWall);
+
+      state.bg3dMode = bg3dMode;
+      state.bg3dTint = bg3dTint;
+      state.wpBgMode = wpBgMode;
+      state.wpBgTint = wpBgTint;
+      try {
+        localStorage.setItem('shine_bg3d_mode', bg3dMode);
+        localStorage.setItem('shine_bg3d_tint', bg3dTint);
+        localStorage.setItem('shine_wpbg_mode', wpBgMode);
+        localStorage.setItem('shine_wpbg_tint', wpBgTint);
+      } catch (e) {}
+
+      if (!skipNative && window.AndroidBridge && typeof window.AndroidBridge.setBackdropConfig === 'function') {
+        try { window.AndroidBridge.setBackdropConfig(bg3dMode, bg3dTint, wpBgMode, wpBgTint); } catch (e) {}
+      }
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
+    }
+
+    function setBg3dMode(mode) {
+      bg3dMode = (mode === 'light' || mode === 'auto') ? mode : 'dark';
+      applyBackdropTheme(false);
+    }
+    window.setBg3dMode = setBg3dMode;
+
+    function setBg3dTint(tint) {
+      bg3dTint = normalizePaletteKey(tint, 'teal');
+      applyBackdropTheme(false);
+    }
+    window.setBg3dTint = setBg3dTint;
+
+    function setWpBgMode(mode) {
+      wpBgMode = (mode === 'light' || mode === 'dark' || mode === 'auto' || mode === 'image') ? mode : 'same';
+      applyBackdropTheme(false);
+      if (wpBgMode === 'image' && window.AndroidBridge
+          && typeof window.AndroidBridge.hasWidgetWallpaper === 'function'
+          && !window.AndroidBridge.hasWidgetWallpaper()) {
+        pickWidgetWallpaperFromSettings();
+      }
+    }
+    window.setWpBgMode = setWpBgMode;
+
+    function setWpBgTint(tint) {
+      wpBgTint = normalizePaletteKey(tint, 'teal');
+      applyBackdropTheme(false);
+    }
+    window.setWpBgTint = setWpBgTint;
+
+    function pickWidgetWallpaperFromSettings() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.pickWidgetWallpaper === 'function') {
+        try { window.AndroidBridge.pickWidgetWallpaper(); } catch (e) {}
+      }
+    }
+    window.pickWidgetWallpaperFromSettings = pickWidgetWallpaperFromSettings;
+
+    function clearWidgetWallpaperFromSettings() {
+      wpWallName = '';
+      try { localStorage.removeItem('shine_wpbg_name'); } catch (e) {}
+      wpBgMode = 'same';
+      if (window.AndroidBridge && typeof window.AndroidBridge.clearWidgetWallpaper === 'function') {
+        try { window.AndroidBridge.clearWidgetWallpaper(); } catch (e) {}
+      }
+      applyBackdropTheme(false);
+    }
+    window.clearWidgetWallpaperFromSettings = clearWidgetWallpaperFromSettings;
+
+    window.onWidgetWallpaperUpdated = function (ok, name) {
+      if (ok) {
+        wpBgMode = 'image';
+        wpWallName = name || '';
+        try { localStorage.setItem('shine_wpbg_name', wpWallName); } catch (e) {}
+      }
+      applyBackdropTheme(true);
+    };
+
+    /* ========================================================
+       WIDGET PAGES SYNC (DEFAULT PAGE + OPTIONAL LOCK LAYOUT)
+       ======================================================== */
+    function refreshWidgetPagesUi() {
+      let info = { count: 1, homeIndex: 0, layoutLocked: !!state.widgetLayoutLocked };
+      if (window.AndroidBridge && typeof window.AndroidBridge.getWidgetPagesStateJson === 'function') {
+        try { info = JSON.parse(window.AndroidBridge.getWidgetPagesStateJson() || '{}'); } catch (e) {}
+      }
+      const count = Math.max(1, Math.min(3, Number(info.count) || 1));
+      const homeIdx = Math.max(0, Math.min(count - 1, Number(info.homeIndex) || 0));
+      for (let i = 0; i < 3; i++) {
+        const b = document.getElementById('wp-def-' + i);
+        if (b) {
+          b.style.display = (i < count) ? '' : 'none';
+          b.classList.toggle('active', i === homeIdx);
+        }
+      }
+      const chkLock = document.getElementById('chk-widget-lock');
+      if (chkLock) chkLock.checked = !!info.layoutLocked;
+      state.widgetLayoutLocked = !!info.layoutLocked;
+    }
+    window.refreshWidgetPagesUi = refreshWidgetPagesUi;
+
+    function setWidgetDefaultPageOption(idx) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.setWidgetDefaultPage === 'function') {
+        try { window.AndroidBridge.setWidgetDefaultPage(idx); } catch (e) {}
+      }
+      refreshWidgetPagesUi();
+    }
+    window.setWidgetDefaultPageOption = setWidgetDefaultPageOption;
+
+    function onWidgetLockChanged(locked) {
+      state.widgetLayoutLocked = !!locked;
+      if (window.AndroidBridge && typeof window.AndroidBridge.setWidgetLayoutLocked === 'function') {
+        try { window.AndroidBridge.setWidgetLayoutLocked(!!locked); } catch (e) {}
+      }
+    }
+    window.onWidgetLockChanged = onWidgetLockChanged;
+
+    // Auto-block CockpitPager horizontal swipes whenever ANY modal, drawer,
+    // ShineWave Studio, or range seekbar is active.
+    // Also freeze 3D WebGL model & touch behind ALL modals/overlays EXCEPT Sunroof & Audio Source dropdown.
+    var _lastPagerBlocked = false;
+    var _lastModal3DPaused = false;
+    var _seekbarTouching = false;
+    var _seekbarSafetyTimer = 0;
+    function syncPagerModalBlocking() {
+      let blocked = _seekbarTouching;
+      let freeze3d = false;
+      const overlays = document.querySelectorAll('.modal-overlay, .sunroof-bar-overlay, .connectivity-modal-overlay, .swqp-overlay, #sw-studio-overlay');
+      for (let i = 0; i < overlays.length; i++) {
+        const el = overlays[i];
+        const cs = window.getComputedStyle(el);
+        const visible = cs && cs.display !== 'none' && cs.visibility !== 'hidden'
+          && (el.offsetWidth > 0 || el.offsetHeight > 0);
+        if (visible && (el.classList.contains('active') || cs.display !== 'none')) {
+          blocked = true;
+          if (!el.classList.contains('sunroof-bar-overlay') && el.id !== 'sunroof-modal') {
+            freeze3d = true;
+          }
+        }
+      }
+      if (freeze3d !== _lastModal3DPaused) {
+        _lastModal3DPaused = freeze3d;
+        if (typeof window.setModal3DPaused === 'function') {
+          try { window.setModal3DPaused(freeze3d); } catch (e) {}
+        }
+      }
+      if (blocked !== _lastPagerBlocked) {
+        _lastPagerBlocked = blocked;
+        if (window.AndroidBridge && typeof window.AndroidBridge.setPagerModalBlocking === 'function') {
+          try { window.AndroidBridge.setPagerModalBlocking(blocked); } catch (e) {}
+        }
+      }
+    }
+    try {
+      let _pagerObsRaf = 0;
+      const _overlaySelector = '.modal-overlay, .sunroof-bar-overlay, .connectivity-modal-overlay, .swqp-overlay, #sw-studio-overlay';
+      const _pagerObs = new MutationObserver(function (records) {
+        if (records) {
+          for (let ri = 0; ri < records.length; ri++) {
+            if (records[ri].type === 'childList') {
+              observeModalOverlays();
+              break;
+            }
+          }
+        }
+        if (_pagerObsRaf) return;
+        _pagerObsRaf = requestAnimationFrame(function () {
+          _pagerObsRaf = 0;
+          syncPagerModalBlocking();
+        });
+      });
+      function observeModalOverlays() {
+        _pagerObs.disconnect();
+        _pagerObs.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true });
+        const els = document.querySelectorAll(_overlaySelector);
+        for (let i = 0; i < els.length; i++) {
+          _pagerObs.observe(els[i], { attributes: true, attributeFilter: ['style', 'class'] });
+        }
+      }
+      observeModalOverlays();
+      const _endSeekTouch = function () {
+        if (_seekbarSafetyTimer) {
+          clearTimeout(_seekbarSafetyTimer);
+          _seekbarSafetyTimer = 0;
+        }
+        if (_seekbarTouching) {
+          _seekbarTouching = false;
+          syncPagerModalBlocking();
+        }
+      };
+      document.addEventListener('touchstart', function (e) {
+        if (e.target && e.target.closest && e.target.closest('input[type="range"], .sw-progress-wrap, #sw-progress-bar')) {
+          _seekbarTouching = true;
+          if (_seekbarSafetyTimer) clearTimeout(_seekbarSafetyTimer);
+          _seekbarSafetyTimer = setTimeout(_endSeekTouch, 3500);
+          syncPagerModalBlocking();
+        }
+      }, { passive: true });
+      document.addEventListener('touchend', _endSeekTouch, { passive: true });
+      document.addEventListener('touchcancel', _endSeekTouch, { passive: true });
+      document.addEventListener('pointerup', _endSeekTouch, { passive: true });
+      document.addEventListener('pointercancel', _endSeekTouch, { passive: true });
+      window.addEventListener('blur', _endSeekTouch);
+    } catch (e) {}
+
+    // Restore persisted theme immediately on load
+    try {
+      const savedMode = localStorage.getItem('shine_ui_theme_mode');
+      const savedAcc = localStorage.getItem('shine_ui_accent');
+      if (savedMode) uiThemeMode = savedMode;
+      if (savedAcc) uiAccentId = normalizePaletteKey(savedAcc, 'electric_blue');
+      applyUiTheme(false);
+    } catch (e) {}
 
     function setCarColor(hex, el) {
       if (hex === '#ffffff') hex = '#e2e8f0';
@@ -1488,7 +2414,7 @@
       if (modal) modal.style.display = 'flex';
     }
     function closeCreditsModal(e) {
-      if (!e || e.target.id === 'credits-modal' || e.target.classList.contains('credits-close-btn')) {
+      if (!e || e.target.id === 'credits-modal') {
         const modal = document.getElementById('credits-modal');
         if (modal) modal.style.display = 'none';
       }
@@ -1517,10 +2443,6 @@
       const normalized = (page === 'widgets') ? 'widgets' : 'main';
       state.defaultPage = normalized;
       try { localStorage.setItem('shine_default_page', normalized); } catch (e) {}
-      const btnMain = document.getElementById('btn-def-page-main');
-      const btnWidgets = document.getElementById('btn-def-page-widgets');
-      if (btnMain) btnMain.classList.toggle('active', normalized === 'main');
-      if (btnWidgets) btnWidgets.classList.toggle('active', normalized === 'widgets');
     }
     window.setDefaultPageOption = setDefaultPageOption;
 
@@ -1532,8 +2454,9 @@
        ======================================================== */
     var SETTINGS_BACKUP_KEYS = [
       'shine_cockpit_settings', 'shine_cockpit_lang', 'shine_cockpit_num_format',
-      'shine_default_page', 'shine_quick_apps_slots_v3', 'shinewave_mascot_enabled',
-      'shine_wave_active_source', 'shine_weather', 'shine_fuel_price'
+      'shine_default_page', 'shine_quick_apps_slots_v3',
+      'shine_wave_active_source', 'shine_weather', 'shine_fuel_price',
+      'shine_ui_theme_mode', 'shine_ui_accent'
     ];
     var pendingRestore = null;
 
@@ -1550,9 +2473,17 @@
       SETTINGS_BACKUP_KEYS.forEach(function (k) {
         try { const v = localStorage.getItem(k); if (v !== null) store[k] = v; } catch (e) {}
       });
+      let extraNativeData = null;
+      if (window.AndroidBridge && typeof window.AndroidBridge.getExtraBackupDataJson === 'function') {
+        try {
+          const extraRaw = window.AndroidBridge.getExtraBackupDataJson();
+          if (extraRaw) extraNativeData = JSON.parse(extraRaw);
+        } catch (e) {}
+      }
       return JSON.stringify({
-        app: 'Titan Launcher', type: 'settings-backup', version: 1,
-        created: new Date().toISOString(), userSettings: userSettings, localStorage: store
+        app: 'Titan Launcher', type: 'settings-backup', version: 2,
+        created: new Date().toISOString(), userSettings: userSettings, localStorage: store,
+        extraNativeData: extraNativeData
       }, null, 2);
     }
 
@@ -1602,7 +2533,7 @@
 
     // Checks the file; only known keys with plain text values are accepted.
     function parseSettingsBackup(text) {
-      if (typeof text !== 'string' || !text || text.length > 262144) return null;
+      if (typeof text !== 'string' || !text || text.length > 1048576) return null;
       let obj;
       try { obj = JSON.parse(text); } catch (e) { return null; }
       if (!obj || obj.app !== 'Titan Launcher' || obj.type !== 'settings-backup' || typeof obj.version !== 'number') return null;
@@ -1612,8 +2543,9 @@
         if (typeof src[k] === 'string' && src[k].length <= 65536) store[k] = src[k];
       });
       const us = (obj.userSettings && typeof obj.userSettings === 'object' && !Array.isArray(obj.userSettings)) ? obj.userSettings : null;
-      if (!us && !Object.keys(store).length) return null;
-      return { created: typeof obj.created === 'string' ? obj.created : '', userSettings: us, store: store };
+      const extra = (obj.extraNativeData && typeof obj.extraNativeData === 'object' && !Array.isArray(obj.extraNativeData)) ? obj.extraNativeData : null;
+      if (!us && !Object.keys(store).length && !extra) return null;
+      return { created: typeof obj.created === 'string' ? obj.created : '', userSettings: us, store: store, extraNativeData: extra };
     }
 
     window.onSettingsRestoreFile = function (text) {
@@ -1635,7 +2567,8 @@
       if (modal) modal.style.display = 'flex';
     };
 
-    function closeRestoreConfirm() {
+    function closeRestoreConfirm(e) {
+      if (e && e.target && e.target.id !== 'settings-restore-modal') return;
       pendingRestore = null;
       const modal = document.getElementById('settings-restore-modal');
       if (modal) modal.style.display = 'none';
@@ -1654,6 +2587,9 @@
         if (window.AndroidBridge && window.AndroidBridge.saveSettings) {
           try { window.AndroidBridge.saveSettings(json); } catch (e) {}
         }
+      }
+      if (p.extraNativeData && window.AndroidBridge && typeof window.AndroidBridge.restoreExtraBackupDataJson === 'function') {
+        try { window.AndroidBridge.restoreExtraBackupDataJson(JSON.stringify(p.extraNativeData)); } catch (e) {}
       }
       const d = settingsDict();
       if (typeof showLauncherToast === 'function') showLauncherToast(d['restore_done'] || '\u2713 Settings restored', 2000);
@@ -1687,13 +2623,55 @@
     }
     function saveWeatherConfig(c) { try { localStorage.setItem('shine_weather', JSON.stringify(c)); } catch (e) {} }
 
-    function weatherIcon(code, rainPct) {
+    function weatherIcon(code, rainPct, isDay) {
       if (code >= 95) return '\u26C8';             // thunderstorm
       if (code >= 71 && code <= 77) return '\u2744'; // snow
       if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || rainPct >= 60) return '\uD83C\uDF27'; // rain
       if (code === 45 || code === 48) return '\uD83C\uDF2B'; // fog
       if (code >= 1 && code <= 3) return '\u26C5';   // partly cloudy
+      if (isDay === 0) return '\uD83C\uDF19';       // clear night
       return '\u2600';                                // clear
+    }
+
+    function weatherConditionText(code, lang) {
+      const l = (lang === 'ar' || lang === 'ru') ? lang : 'en';
+      const map = {
+        clear:  { ar: 'صافي', en: 'Clear Sky', ru: 'Ясно' },
+        mainly: { ar: 'صافي غالباً', en: 'Mainly Clear', ru: 'Преимущ. ясно' },
+        partly: { ar: 'غائم جزئياً', en: 'Partly Cloudy', ru: 'Переменная облачность' },
+        clouds: { ar: 'غائم', en: 'Overcast', ru: 'Пасмурно' },
+        fog:    { ar: 'ضباب', en: 'Foggy', ru: 'Туман' },
+        drizzle:{ ar: 'رذاذ خفيف', en: 'Drizzle', ru: 'Морось' },
+        rain:   { ar: 'ممطر', en: 'Rain', ru: 'Дождь' },
+        snow:   { ar: 'ثلوج', en: 'Snow', ru: 'Снег' },
+        shower: { ar: 'زخات مطر', en: 'Showers', ru: 'Ливень' },
+        storm:  { ar: 'عاصفة رعدية', en: 'Thunderstorm', ru: 'Гроза' }
+      };
+      let k = 'clear';
+      if (code >= 95) k = 'storm';
+      else if (code >= 80 && code <= 82) k = 'shower';
+      else if (code >= 71 && code <= 77) k = 'snow';
+      else if (code >= 61 && code <= 67) k = 'rain';
+      else if (code >= 51 && code <= 57) k = 'drizzle';
+      else if (code === 45 || code === 48) k = 'fog';
+      else if (code === 3) k = 'clouds';
+      else if (code === 2) k = 'partly';
+      else if (code === 1) k = 'mainly';
+      return map[k][l];
+    }
+
+    function weatherShortDay(isoDate, idx, lang) {
+      const l = (lang === 'ar' || lang === 'ru') ? lang : 'en';
+      if (idx === 0) return l === 'ar' ? 'اليوم' : (l === 'ru' ? 'Сегодня' : 'Today');
+      try {
+        const parts = String(isoDate || '').split('-');
+        if (parts.length === 3) {
+          const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          const loc = l === 'ar' ? 'ar-EG' : (l === 'ru' ? 'ru-RU' : 'en-US');
+          return dt.toLocaleDateString(loc, { weekday: 'short' });
+        }
+      } catch (e) {}
+      return isoDate || '';
     }
 
     function renderWeather() {
@@ -1702,7 +2680,7 @@
       const cfg = weatherConfig();
       let cache = null;
       try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
-      if (!cfg.enabled || !cfg.city || !cache || !cache.d || Date.now() - cache.t > WEATHER_MAX_AGE_MS) {
+      if (!cfg.enabled || !cfg.city || !cache || !cache.d) {
         el.style.display = 'none';
         return;
       }
@@ -1712,9 +2690,159 @@
       const hi = Math.round(d.daily.temperature_2m_max[0]);
       const lo = Math.round(d.daily.temperature_2m_min[0]);
       const rain = d.daily.precipitation_probability_max ? (d.daily.precipitation_probability_max[0] || 0) : 0;
-      el.textContent = weatherIcon(d.current.weather_code, rain) + ' ' + L(now) + '\u00B0  ' + L(hi) + '\u00B0/' + L(lo) + '\u00B0';
+      const isOffline = (Date.now() - cache.t > WEATHER_MAX_AGE_MS) || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      el.classList.toggle('offline', isOffline);
+      const iconStr = weatherIcon(d.current.weather_code, rain, d.current.is_day);
+      el.textContent = iconStr + ' ' + L(now) + '\u00B0  ' + L(hi) + '\u00B0/' + L(lo) + '\u00B0';
       el.style.display = '';
+      if (window.AndroidBridge && typeof window.AndroidBridge.updateWidgetWeatherSnapshot === 'function') {
+        try {
+          window.AndroidBridge.updateWidgetWeatherSnapshot(iconStr, L(now) + '\u00B0', L(hi) + '\u00B0/' + L(lo) + '\u00B0', L(Math.round(rain)) + '%');
+        } catch (e) {}
+      }
+      const openModal = document.getElementById('weather-forecast-modal');
+      if (openModal && openModal.style.display === 'flex') {
+        openWeatherForecastModal();
+      }
     }
+    window.renderWeather = renderWeather;
+
+    function openWeatherForecastModal() {
+      const modal = document.getElementById('weather-forecast-modal');
+      if (!modal) return;
+      const cfg = weatherConfig();
+      let cache = null;
+      try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
+      if (!cfg.enabled || !cfg.city || !cache || !cache.d) return;
+      const d = cache.d;
+      const lang = (state.lang === 'ar' || state.lang === 'ru') ? state.lang : 'en';
+      const dict = I18N[lang] || I18N['en'];
+      const L = window.toLangDigits;
+
+      const now = Math.round(d.current.temperature_2m);
+      const hi = Math.round(d.daily.temperature_2m_max[0]);
+      const lo = Math.round(d.daily.temperature_2m_min[0]);
+      const rain = d.daily.precipitation_probability_max ? (d.daily.precipitation_probability_max[0] || 0) : 0;
+      const hum = (d.current.relative_humidity_2m !== undefined) ? Math.round(d.current.relative_humidity_2m) : null;
+      const wind = (d.current.wind_speed_10m !== undefined) ? Math.round(d.current.wind_speed_10m) : null;
+      const isOffline = (Date.now() - cache.t > WEATHER_MAX_AGE_MS) || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+      const titleEl = document.getElementById('weather-modal-title');
+      const descEl = document.getElementById('weather-modal-desc');
+      const iconEl = document.getElementById('weather-modal-icon');
+      const tempEl = document.getElementById('weather-modal-temp');
+      const mHiLo = document.getElementById('weather-metric-hilo');
+      const mHum = document.getElementById('weather-metric-hum');
+      const mWind = document.getElementById('weather-metric-wind');
+      const mRain = document.getElementById('weather-metric-rain');
+      const secHourly = document.getElementById('weather-sec-hourly');
+      const hourlyList = document.getElementById('weather-hourly-list');
+      const secDaily = document.getElementById('weather-sec-daily');
+      const dailyList = document.getElementById('weather-daily-list');
+      const updEl = document.getElementById('weather-modal-updated');
+
+      if (titleEl) titleEl.textContent = cfg.city.label || (dict['weather-modal-title'] || 'Weather');
+      if (descEl) descEl.textContent = weatherConditionText(d.current.weather_code, lang);
+      if (iconEl) iconEl.textContent = weatherIcon(d.current.weather_code, rain, d.current.is_day);
+      if (tempEl) tempEl.textContent = L(now) + '\u00B0';
+
+      const windUnit = lang === 'ar' ? 'كم/س' : (lang === 'ru' ? 'км/ч' : 'km/h');
+      const humLbl = lang === 'ar' ? 'الرطوبة' : (lang === 'ru' ? 'Влажн.' : 'Humidity');
+      const windLbl = lang === 'ar' ? 'الرياح' : (lang === 'ru' ? 'Ветер' : 'Wind');
+      const rainLbl = lang === 'ar' ? 'المطر' : (lang === 'ru' ? 'Осадки' : 'Rain');
+
+      if (mHiLo) mHiLo.textContent = '\u2191' + L(hi) + '\u00B0 / \u2193' + L(lo) + '\u00B0';
+      if (mHum) mHum.textContent = '\uD83D\uDCA7 ' + humLbl + ': ' + (hum !== null ? (L(hum) + '%') : '--');
+      if (mWind) mWind.textContent = '\uD83C\uDF2C ' + windLbl + ': ' + (wind !== null ? (L(wind) + ' ' + windUnit) : '--');
+      if (mRain) mRain.textContent = '\u2602 ' + rainLbl + ': ' + L(Math.round(rain)) + '%';
+
+      if (secHourly) secHourly.textContent = lang === 'ar' ? 'الساعات الـ 10 القادمة' : (lang === 'ru' ? 'Ближайшие 10 часов' : 'Next 10 Hours');
+      if (secDaily) secDaily.textContent = lang === 'ar' ? 'توقعات الـ 5 أيام' : (lang === 'ru' ? 'Прогноз на 5 дней' : '5-Day Forecast');
+
+      // Populate 10-hour horizontal rail
+      if (hourlyList) {
+        hourlyList.innerHTML = '';
+        const h = d.hourly;
+        if (h && Array.isArray(h.time) && Array.isArray(h.temperature_2m)) {
+          const curHourIso = (d.current && d.current.time) ? String(d.current.time).slice(0, 13) : '';
+          let startIdx = 0;
+          if (curHourIso) {
+            for (let i = 0; i < h.time.length; i++) {
+              if (String(h.time[i]).slice(0, 13) >= curHourIso) { startIdx = i; break; }
+            }
+          }
+          const count = Math.min(10, h.time.length - startIdx);
+          const nowLbl = lang === 'ar' ? 'الآن' : (lang === 'ru' ? 'Сейчас' : 'Now');
+          for (let j = 0; j < count; j++) {
+            const idx = startIdx + j;
+            const tRaw = String(h.time[idx] || '');
+            const hh = tRaw.length >= 16 ? tRaw.slice(11, 16) : tRaw;
+            const hTemp = Math.round(h.temperature_2m[idx]);
+            const hCode = h.weather_code ? h.weather_code[idx] : d.current.weather_code;
+            const hRain = h.precipitation_probability ? Math.round(h.precipitation_probability[idx] || 0) : 0;
+            const hDay = h.is_day ? h.is_day[idx] : 1;
+            const card = document.createElement('div');
+            card.className = 'weather-hour-card';
+            card.innerHTML =
+              '<div class="weather-hour-time">' + (j === 0 ? nowLbl : L(hh)) + '</div>' +
+              '<div class="weather-hour-ico">' + weatherIcon(hCode, hRain, hDay) + '</div>' +
+              '<div class="weather-hour-temp">' + L(hTemp) + '\u00B0</div>' +
+              '<div class="weather-hour-rain">' + (hRain > 0 ? (L(hRain) + '%') : '') + '</div>';
+            hourlyList.appendChild(card);
+          }
+        }
+      }
+
+      // Populate 5-day vertical list with shared min-max thermal range bar
+      if (dailyList) {
+        dailyList.innerHTML = '';
+        const dl = d.daily;
+        const dayCount = Math.min(5, (dl.temperature_2m_max || []).length);
+        let gMin = 999, gMax = -999;
+        for (let k = 0; k < dayCount; k++) {
+          const dLo = Math.round(dl.temperature_2m_min[k]);
+          const dHi = Math.round(dl.temperature_2m_max[k]);
+          if (dLo < gMin) gMin = dLo;
+          if (dHi > gMax) gMax = dHi;
+        }
+        const span = Math.max(1, gMax - gMin);
+        for (let k = 0; k < dayCount; k++) {
+          const dLo = Math.round(dl.temperature_2m_min[k]);
+          const dHi = Math.round(dl.temperature_2m_max[k]);
+          const dCode = dl.weather_code ? dl.weather_code[k] : d.current.weather_code;
+          const dRain = dl.precipitation_probability_max ? Math.round(dl.precipitation_probability_max[k] || 0) : 0;
+          const dDate = (dl.time && dl.time[k]) ? dl.time[k] : '';
+          const leftPct = Math.max(0, Math.min(92, ((dLo - gMin) / span) * 100));
+          const widthPct = Math.max(8, Math.min(100 - leftPct, ((dHi - dLo) / span) * 100));
+          const row = document.createElement('div');
+          row.className = 'weather-day-row';
+          row.innerHTML =
+            '<div class="weather-day-name">' + weatherShortDay(dDate, k, lang) + '</div>' +
+            '<div class="weather-day-ico-wrap"><span class="weather-day-ico">' + weatherIcon(dCode, dRain, 1) + '</span>' +
+            (dRain >= 15 ? '<span class="weather-day-rain">' + L(dRain) + '%</span>' : '') + '</div>' +
+            '<div class="weather-day-lo">' + L(dLo) + '\u00B0</div>' +
+            '<div class="weather-range-track"><div class="weather-range-fill" style="left:' + leftPct.toFixed(1) + '%;width:' + widthPct.toFixed(1) + '%;"></div></div>' +
+            '<div class="weather-day-hi">' + L(dHi) + '\u00B0</div>';
+          dailyList.appendChild(row);
+        }
+      }
+
+      if (updEl) {
+        const dt = new Date(cache.t || Date.now());
+        const tStr = L(dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        updEl.textContent = (dict['weather_updated'] || 'Last updated: {t}').replace('{t}', tStr) + (isOffline ? (' \u2022 ' + (dict['weather_offline'] || 'Offline')) : '');
+      }
+      modal.style.display = 'flex';
+    }
+    window.openWeatherForecastModal = openWeatherForecastModal;
+
+    function closeWeatherForecastModal(e) {
+      if (!e || e.target.id === 'weather-forecast-modal') {
+        const modal = document.getElementById('weather-forecast-modal');
+        if (modal) modal.style.display = 'none';
+      }
+    }
+    window.closeWeatherForecastModal = closeWeatherForecastModal;
 
     window.onWeatherData = function (text) {
       if (!text) { renderWeather(); return; }
@@ -1731,14 +2859,18 @@
       if (!cfg.enabled || !cfg.city) { renderWeather(); return; }
       let cache = null;
       try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
-      if (!force && cache && Date.now() - cache.t < WEATHER_REFRESH_MS) { renderWeather(); return; }
+      const hasRichData = !!(cache && cache.d && cache.d.hourly && cache.d.daily && Array.isArray(cache.d.daily.time) && cache.d.daily.time.length >= 5);
+      if (!force && hasRichData && cache && Date.now() - cache.t < WEATHER_REFRESH_MS) { renderWeather(); return; }
       const lat = Number(cfg.city.lat), lon = Number(cfg.city.lon);
       if (window.AndroidBridge && window.AndroidBridge.fetchWeather) {
         try { window.AndroidBridge.fetchWeather(lat, lon); } catch (e) {}
       } else {
         // Desktop browser preview: ask Open-Meteo directly.
         fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +
-          '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')
+          '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day' +
+          '&hourly=temperature_2m,precipitation_probability,weather_code,is_day' +
+          '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&timezone=auto&forecast_days=5&forecast_hours=12')
           .then(function (r) { return r.ok ? r.text() : null; }).then(window.onWeatherData).catch(function () { renderWeather(); });
       }
     }
@@ -1753,6 +2885,10 @@
       if (opts) opts.style.display = cfg.enabled ? '' : 'none';
       const cur = document.getElementById('weather-city-current');
       if (cur) cur.textContent = cfg.city ? (dict['weather_city'] || 'City: {c}').replace('{c}', cfg.city.label) : (dict['weather_nocity'] || 'Type your city and press Find');
+      const weatherCard = document.querySelector('.weather-card.win11-expander');
+      if (weatherCard && typeof titanSyncMasterExpander === 'function') titanSyncMasterExpander(weatherCard, 'weather', !!cfg.enabled);
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
 
     function onWeatherToggle() {
@@ -1762,6 +2898,14 @@
       saveWeatherConfig(cfg);
       renderWeatherSettings();
       refreshWeather(true);
+      const weatherCard = document.querySelector('.weather-card.win11-expander');
+      if (weatherCard) {
+        titanSyncMasterExpander(weatherCard, 'weather', cfg.enabled);
+        if (cfg.enabled) {
+          titanApplyExpanderState(weatherCard, true);
+          titanWriteExpanderState('weather', true);
+        }
+      }
     }
     window.onWeatherToggle = onWeatherToggle;
 
@@ -1884,6 +3028,8 @@
       else next[1] = Math.max(5, Math.min(next[0] - 5, next[1]));
       fuelWarnLevels = next;
       renderFuelWarnLevels();
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
 
     function applyFuelWarnSettings(s) {
@@ -1901,10 +3047,19 @@
     }
 
     // When the switch is off, hide the levels and the Try button so the card is one line.
-    function onFuelWarnToggle() {
+    function onFuelWarnToggle(userInitiated) {
       const chk = document.getElementById('chk-fuel-warn');
       const levels = document.querySelector('.fuel-warn-levels');
       if (levels) levels.style.display = (chk && !chk.checked) ? 'none' : '';
+      const fuelCard = document.querySelector('.fuel-warn-card.win11-expander');
+      if (fuelCard) titanSyncMasterExpander(fuelCard, 'fuel', !!(chk && chk.checked));
+      if (userInitiated && chk && chk.checked && typeof titanMaybeShowOverlayHint === 'function') titanMaybeShowOverlayHint();
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
+    }
+
+    function stripAlertEmoji(s) {
+      return String(s || '').replace(/^[\u26A0\u26FD\uFE0F\s]+/, '').trim();
     }
 
     function showFuelWarning(level, pct) {
@@ -1914,20 +3069,34 @@
       const dict = I18N[state.lang] || I18N['en'];
       const ar = state.lang === 'ar';
       const fmt = (v) => window.toLangDigits(Math.round(v));
+      const iconEl = document.getElementById('fuel-warn-icon');
       const title = document.getElementById('fuel-warn-title');
+      const pill = document.getElementById('fuel-warn-pill');
       const msg = document.getElementById('fuel-warn-msg');
-      if (title) title.innerText = dict['fuelwarn_title_tpl'] || '\u26FD Low fuel';
-      // First (higher) level: yellow, "Plan a stop...". Second (lowest) level: orange, "Refuel soon."
+      const actions = document.getElementById('fuel-warn-actions');
+      if (iconEl) iconEl.innerText = '\u26FD';
+      if (title) title.innerText = stripAlertEmoji(dict['fuelwarn_title_tpl'] || 'Low fuel');
+      if (pill) pill.innerText = fmt(pct) + '%';
       const urgent = level <= Math.min.apply(null, fuelWarnLevels);
       const tpl = urgent ? (dict['fuelwarn_body_soon_tpl'] || 'Fuel tank is at {p}%.\nRefuel soon.')
                          : (dict['fuelwarn_body_tpl'] || 'Fuel tank is at {p}%.');
       if (msg) msg.innerText = tpl.replace('{p}', fmt(pct));
       if (box) {
+        box.classList.remove('is-speed-alert');
         box.classList.toggle('critical', urgent);
+        box.classList.toggle('alert-danger', urgent);
+        box.classList.toggle('alert-amber', !urgent);
         box.classList.toggle('rtl-mode', ar);
         box.classList.toggle('ltr-mode', !ar);
       }
-      // "Find a petrol station" appears only on the second (lowest) level.
+      const tpmsDiagram = document.getElementById('tpms-warn-diagram');
+      if (tpmsDiagram) tpmsDiagram.style.display = 'none';
+      if (actions) actions.style.display = 'flex';
+      const muteBtn = document.getElementById('fuel-warn-mute');
+      if (muteBtn) {
+        muteBtn.innerText = dict['fuel-warn-mute'] || 'Mute for trip';
+        muteBtn.style.display = '';
+      }
       const findBtn = document.getElementById('fuel-warn-find');
       if (findBtn) {
         findBtn.innerText = dict['fuel-warn-find'] || 'Find a petrol station';
@@ -1941,7 +3110,20 @@
     }
     window.showFuelWarning = showFuelWarning;
 
-    function closeFuelWarning() {
+    function muteFuelWarningForTrip() {
+      closeFuelWarning();
+      if (window.AndroidBridge && typeof window.AndroidBridge.muteFuelWarningForTrip === 'function') {
+        try { window.AndroidBridge.muteFuelWarningForTrip(); } catch (e) {}
+      }
+      const dict = I18N[state.lang] || I18N['en'];
+      if (typeof showLauncherToast === 'function') {
+        showLauncherToast(dict['fuel_muted_toast'] || 'Low fuel warning muted for this trip', 2800);
+      }
+    }
+    window.muteFuelWarningForTrip = muteFuelWarningForTrip;
+
+    function closeFuelWarning(e) {
+      if (e && e.target && e.target.id !== 'fuel-warn-modal') return;
       const modal = document.getElementById('fuel-warn-modal');
       if (modal) modal.style.display = 'none';
       if (fuelWarnTimer) { clearTimeout(fuelWarnTimer); fuelWarnTimer = null; }
@@ -1974,18 +3156,35 @@
       const list = posList.map(function (pos) {
         return dict['tyre_' + pos] || pos;
       }).join(ar ? '\u060C ' : ', ');
+      const iconEl = document.getElementById('fuel-warn-icon');
       const title = document.getElementById('fuel-warn-title');
+      const pill = document.getElementById('fuel-warn-pill');
       const msg = document.getElementById('fuel-warn-msg');
-      if (title) title.innerText = dict['tyrewarn_title_tpl'] || '\u26A0 Tyre Pressure Warning';
+      const actions = document.getElementById('fuel-warn-actions');
+      if (iconEl) iconEl.innerText = '\u26A0';
+      if (title) title.innerText = stripAlertEmoji(dict['tyrewarn_title_tpl'] || 'Tyre Pressure Warning');
+      if (pill) pill.innerText = isGeneral ? 'TPMS' : list;
       if (msg) {
         msg.innerText = isGeneral
           ? (dict['tyrewarn_body_general'] || 'Low tyre pressure warning from vehicle.\nPlease check all tyres and reset TPMS.')
           : (dict['tyrewarn_body_tpl'] || 'Abnormal tyre status: {list}.\nPlease check the tyres and reset TPMS.').replace('{list}', list);
       }
       if (box) {
-        box.classList.add('critical');
+        box.classList.remove('is-speed-alert', 'alert-danger');
+        box.classList.add('critical', 'alert-amber');
         box.classList.toggle('rtl-mode', ar);
         box.classList.toggle('ltr-mode', !ar);
+      }
+      const muteBtn = document.getElementById('fuel-warn-mute');
+      if (muteBtn) muteBtn.style.display = 'none';
+      if (actions) actions.style.display = 'flex';
+      const tpmsDiagram = document.getElementById('tpms-warn-diagram');
+      if (tpmsDiagram) {
+        tpmsDiagram.style.display = 'none';
+        ['fl', 'fr', 'rl', 'rr'].forEach(function (pos) {
+          const icon = document.getElementById('tpms-warn-icon-' + pos);
+          if (icon) icon.classList.toggle('warn', isGeneral || posList.indexOf(pos) !== -1);
+        });
       }
       const findBtn = document.getElementById('fuel-warn-find');
       if (findBtn) {
@@ -2011,34 +3210,97 @@
     var SPEED_ALERT_MIN = 40;
     var SPEED_ALERT_MAX = 200;
     var speedAlertLimit = SPEED_ALERT_DEFAULT;
+    var speedAlertMode = 'fixed';
+    var speedAlertCooldownSec = 60;
     var speedAlertTimer = null;
 
     function renderSpeedAlertLimit() {
       const el = document.getElementById('speed-alert-limit');
       const dict = I18N[state.lang] || I18N['en'];
       if (el) el.innerText = window.toLangDigits(speedAlertLimit) + ' ' + (dict['speed_unit'] || 'km/h');
+      const btnFixed = document.getElementById('btn-speed-mode-fixed');
+      const btnAdapt = document.getElementById('btn-speed-mode-adaptive');
+      if (btnFixed) btnFixed.classList.toggle('active', speedAlertMode !== 'adaptive');
+      if (btnAdapt) btnAdapt.classList.toggle('active', speedAlertMode === 'adaptive');
+      const stepper = document.getElementById('speed-limit-stepper-wrap');
+      if (stepper) stepper.classList.toggle('dimmed', speedAlertMode === 'adaptive');
+      [30, 60, 120].forEach(function (cd) {
+        const b = document.getElementById('btn-speed-cd-' + cd);
+        if (b) b.classList.toggle('active', speedAlertCooldownSec === cd);
+      });
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
+
+    function setSpeedAlertMode(mode) {
+      speedAlertMode = (mode === 'adaptive') ? 'adaptive' : 'fixed';
+      renderSpeedAlertLimit();
+    }
+    window.setSpeedAlertMode = setSpeedAlertMode;
+
+    function setSpeedAlertCooldown(sec) {
+      speedAlertCooldownSec = (sec === 30 || sec === 120) ? sec : 60;
+      renderSpeedAlertLimit();
+    }
+    window.setSpeedAlertCooldown = setSpeedAlertCooldown;
 
     function stepSpeedAlert(delta) {
       speedAlertLimit = Math.max(SPEED_ALERT_MIN, Math.min(SPEED_ALERT_MAX, speedAlertLimit + delta));
       renderSpeedAlertLimit();
     }
 
-    function showSpeedAlert(limit) {
-      const el = document.getElementById('launcher-toast');
+    function hideSpeedAlert() {
+      const box = document.getElementById('fuel-warn-box');
+      if (speedAlertTimer) { clearTimeout(speedAlertTimer); speedAlertTimer = null; }
+      if (box && box.classList.contains('is-speed-alert')) {
+        box.classList.remove('is-speed-alert');
+        closeFuelWarning();
+      }
+    }
+    window.hideSpeedAlert = hideSpeedAlert;
+
+    function showSpeedAlert(limit, isRoadLimit, isPreview) {
+      const modal = document.getElementById('fuel-warn-modal');
+      const box = document.getElementById('fuel-warn-box');
+      if (!modal) return;
       const dict = I18N[state.lang] || I18N['en'];
-      const text = (dict['speedalert_tpl'] || '\u26A0 Speed over {s} km/h').replace('{s}', window.toLangDigits(limit));
-      if (!el || typeof showLauncherToast !== 'function') return;
-      el.classList.add('speed-alert');
-      showLauncherToast(text, 5000);
+      const ar = state.lang === 'ar';
+      const key = isRoadLimit ? 'speedalert_road_tpl' : 'speedalert_tpl';
+      const fallback = isRoadLimit ? 'Exceeded road limit {s} km/h' : 'Speed over {s} km/h';
+      const text = stripAlertEmoji((dict[key] || fallback).replace('{s}', window.toLangDigits(limit)));
+      const iconEl = document.getElementById('fuel-warn-icon');
+      const title = document.getElementById('fuel-warn-title');
+      const pill = document.getElementById('fuel-warn-pill');
+      const msg = document.getElementById('fuel-warn-msg');
+      const actions = document.getElementById('fuel-warn-actions');
+      const muteBtn = document.getElementById('fuel-warn-mute');
+      const findBtn = document.getElementById('fuel-warn-find');
+      if (iconEl) iconEl.innerText = '\u26A0';
+      if (title) title.innerText = ar ? 'تنبيه السرعة' : (state.lang === 'ru' ? 'Превышение скорости' : 'Speed Alert');
+      if (pill) pill.innerText = window.toLangDigits(limit) + ' ' + (dict['speed_unit'] || 'km/h');
+      if (msg) msg.innerText = text;
+      if (box) {
+        box.classList.remove('alert-amber');
+        box.classList.add('critical', 'alert-danger', 'is-speed-alert');
+        box.classList.toggle('rtl-mode', ar);
+        box.classList.toggle('ltr-mode', !ar);
+      }
+      if (actions) actions.style.display = 'none';
+      if (muteBtn) muteBtn.style.display = 'none';
+      if (findBtn) findBtn.style.display = 'none';
+      modal.style.display = 'flex';
+      const dur = isPreview ? 5000 : 12000;
+      if (fuelWarnTimer) clearTimeout(fuelWarnTimer);
+      fuelWarnTimer = setTimeout(closeFuelWarning, dur);
       if (speedAlertTimer) clearTimeout(speedAlertTimer);
-      speedAlertTimer = setTimeout(function () { el.classList.remove('speed-alert'); speedAlertTimer = null; }, 5000);
+      speedAlertTimer = setTimeout(function () { speedAlertTimer = null; }, dur);
+      if (typeof requestRender === 'function') requestRender();
     }
     window.showSpeedAlert = showSpeedAlert;
 
     // "Try" button: the banner here, and the voice or chime in the car.
     function previewSpeedAlert() {
-      showSpeedAlert(speedAlertLimit);
+      showSpeedAlert(speedAlertLimit, speedAlertMode === 'adaptive', true);
       const chkVoice = document.getElementById('chk-speed-voice');
       const voice = !chkVoice || chkVoice.checked;
       if (window.AndroidBridge && window.AndroidBridge.previewSpeedAlert) {
@@ -2047,10 +3309,15 @@
     }
 
     // When the switch is off, hide the speed, Try and Voice so the card is one line.
-    function onSpeedAlertToggle() {
+    function onSpeedAlertToggle(userInitiated) {
       const chk = document.getElementById('chk-speed-alert');
       const opts = document.querySelector('.speed-alert-options');
       if (opts) opts.style.display = (chk && !chk.checked) ? 'none' : '';
+      const speedCard = document.querySelector('.speed-alert-card.win11-expander');
+      if (speedCard) titanSyncMasterExpander(speedCard, 'speed', !!(chk && chk.checked));
+      if (userInitiated && chk && chk.checked && typeof titanMaybeShowOverlayHint === 'function') titanMaybeShowOverlayHint();
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
 
     function applySpeedAlertSettings(s) {
@@ -2060,6 +3327,9 @@
       if (isFinite(v) && v >= SPEED_ALERT_MIN && v <= SPEED_ALERT_MAX) speedAlertLimit = v;
       const chkVoice = document.getElementById('chk-speed-voice');
       if (chkVoice) chkVoice.checked = (s.speedAlertVoice !== false);
+      speedAlertMode = (s.speedAlertMode === 'adaptive') ? 'adaptive' : 'fixed';
+      const cd = Math.round(Number(s.speedAlertCooldownSec));
+      speedAlertCooldownSec = (cd === 30 || cd === 120) ? cd : 60;
       renderSpeedAlertLimit();
       onSpeedAlertToggle();
     }
@@ -2074,10 +3344,15 @@
     }
 
     // When the switch is off, hide Try and Voice so the card is one line.
-    function onTyreWarnToggle() {
+    function onTyreWarnToggle(userInitiated) {
       const chk = document.getElementById('chk-tyre-warn');
       const opts = document.querySelector('.tyre-warn-options');
       if (opts) opts.style.display = (chk && !chk.checked) ? 'none' : '';
+      const tyreCard = document.querySelector('.tyre-warn-card.win11-expander');
+      if (tyreCard) titanSyncMasterExpander(tyreCard, 'tyre', !!(chk && chk.checked));
+      if (userInitiated && chk && chk.checked && typeof titanMaybeShowOverlayHint === 'function') titanMaybeShowOverlayHint();
+      /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
 
     function applyTyreWarnSettings(s) {
@@ -2105,10 +3380,7 @@
       if (typeof showLauncherToast === 'function') showLauncherToast(dict['fuelwarn_novoice'] || 'No voice for this language', 4000);
     };
 
-    function saveAllSettings() {
-      const chkSpeed = document.getElementById('chk-speed-lock');
-      const chkWalk = document.getElementById('chk-walk-lock');
-      const chkOff = document.getElementById('chk-off-unlock');
+    function collectSettings() {
       const chkAutoBoot = document.getElementById('chk-auto-boot');
       const chkWatchdog = document.getElementById('chk-watchdog');
       const chkOfflineTime = document.getElementById('chk-offline-time-guard');
@@ -2119,7 +3391,7 @@
       const chkSpeedAlert = document.getElementById('chk-speed-alert');
       const chkSpeedVoice = document.getElementById('chk-speed-voice');
 
-      const settings = {
+      return {
         lang: state.lang,
         numFormat: state.numFormat || 'western',
         defaultPage: state.defaultPage || 'main',
@@ -2128,9 +3400,9 @@
         lipOption: state.lipOption,
         seatOption: state.seatOption,
         plateText: state.plateText,
-        speedLock: chkSpeed ? chkSpeed.checked : false,
-        walkLock: chkWalk ? chkWalk.checked : false,
-        offUnlock: chkOff ? chkOff.checked : false,
+        speedLock: false,
+        walkLock: false,
+        offUnlock: false,
         autoBoot: chkAutoBoot ? chkAutoBoot.checked : true,
         watchdogEnabled: chkWatchdog ? chkWatchdog.checked : true,
         offlineTimeGuard: chkOfflineTime ? chkOfflineTime.checked : (state.offlineTimeGuard !== false),
@@ -2142,9 +3414,17 @@
         tyreWarnVoice: chkTyreVoice ? chkTyreVoice.checked : true,
         speedAlertEnabled: chkSpeedAlert ? chkSpeedAlert.checked : false,
         speedAlertLimit: speedAlertLimit,
-        speedAlertVoice: chkSpeedVoice ? chkSpeedVoice.checked : true
+        speedAlertVoice: chkSpeedVoice ? chkSpeedVoice.checked : true,
+        speedAlertMode: speedAlertMode,
+        speedAlertCooldownSec: speedAlertCooldownSec,
+        tripAAutoReset: !!state.tripAAutoReset,
+        uiThemeMode: uiThemeMode,
+        uiAccent: uiAccentId,
+        widgetLayoutLocked: !!state.widgetLayoutLocked
       };
+    }
 
+    function persistSettings(settings) {
       const jsonStr = JSON.stringify(settings);
       try {
         localStorage.setItem('shine_cockpit_settings', jsonStr);
@@ -2166,29 +3446,73 @@
       if (window.AndroidBridge && window.AndroidBridge.setOfflineTimeZoneMode) {
         window.AndroidBridge.setOfflineTimeZoneMode(settings.offlineTzMode);
       }
+      return jsonStr;
+    }
 
-      toggleVehicleConfig('speed_lock', settings.speedLock);
-      toggleVehicleConfig('walk_lock', settings.walkLock);
-      toggleVehicleConfig('off_unlock', settings.offUnlock);
+    // Auto-save: every control change is persisted after a short debounce, so a
+    // driver never loses a setting by closing the panel without pressing Save.
+    var titanAutoSaveTimer = null;
+    var titanLastAutoSaveToastMs = 0;
+    var titanSuppressAutoSaveToastUntil = 0;
+    function titanAutoSaveNow() {
+      titanAutoSaveTimer = null;
+      persistSettings(collectSettings());
+      const now = Date.now();
+      const dict = I18N[state.lang] || I18N['en'];
+      if (now > titanSuppressAutoSaveToastUntil && now - titanLastAutoSaveToastMs > 5000 && typeof showLauncherToast === 'function') {
+        titanLastAutoSaveToastMs = now;
+        showLauncherToast(dict['autosave_toast'] || '\u2713 Saved automatically', 1200);
+      }
+    }
+    function titanScheduleAutoSave() {
+      if (titanAutoSaveTimer) clearTimeout(titanAutoSaveTimer);
+      titanAutoSaveTimer = setTimeout(titanAutoSaveNow, 600);
+    }
+    function initSettingsAutoSave() {
+      if (typeof renderWeatherSettings === 'function') renderWeatherSettings();
+      const modal = document.getElementById('settings-modal');
+      if (!modal) return;
+      modal.addEventListener('change', function () {
+        titanScheduleAutoSave();
+        /* noop */
+      if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
+      }, true);
+      modal.addEventListener('input', function () {
+        titanScheduleAutoSave();
+      }, true);
+      modal.addEventListener('click', function (e) {
+        const t = e.target;
+        if (!t || !t.closest) return;
+        if (t.closest('.settings-btn') || t.closest('.fuel-step-btn') || t.closest('.color-dot') ||
+            t.closest('.accent-swatch') || t.closest('.bg-tint-dot') || t.closest('.switch')) {
+          titanScheduleAutoSave();
+        }
+      }, true);
+    }
+    window.initSettingsAutoSave = initSettingsAutoSave;
 
+    function saveAllSettings() {
+      const settings = collectSettings();
+      persistSettings(settings);
+      // Vehicle lock state is pushed to the car on an explicit Save only, so
+      // auto-save never repeats CAN commands while the driver edits settings.
+      // Only send it when the control is actually shown; otherwise an absent
+      // control would push a default "off" and clobber the car's own setting.
       const saveBtn = document.getElementById('btn-save-settings');
       const saveLbl = document.getElementById('lbl-save-settings');
       const toast = document.getElementById('save-toast-msg');
       const dict = I18N[state.lang] || I18N['ar'];
 
       if (saveBtn) saveBtn.classList.add('saved-success');
-      if (saveLbl) saveLbl.innerText = dict['save-success-btn'] || '\u2713 Saved';
-      if (toast) {
-        toast.innerText = dict['save-toast-txt'] || '\u2713 Settings saved';
-        toast.style.display = 'block';
-      }
+      if (saveLbl) saveLbl.innerText = '\u2713 \u062A\u0645 \u0627\u0644\u062D\u0641\u0638';
+      // e20026: no other window/popover + no rise; the SAME box turns green with a classic check ✓.
+      if (toast) { toast.innerText = ''; toast.style.display = 'none'; }
 
       setTimeout(() => {
         if (saveBtn) saveBtn.classList.remove('saved-success');
         if (saveLbl) saveLbl.innerText = dict['lbl-save-settings'] || 'Save Settings';
         if (toast) toast.style.display = 'none';
-        closeSettings();
-      }, 1000);
+      }, 1400);
     }
 
     function onLockToggleChanged(key, isChecked) {
@@ -2197,14 +3521,13 @@
     }
 
     function updateLockPillUi(key, isChecked) {
-      let pillId = '', statId = '';
-      if (key === 'speed_lock') { pillId = 'pill-lock-speed'; statId = 'stat-lock-speed'; }
-      else if (key === 'walk_lock') { pillId = 'pill-lock-walk'; statId = 'stat-lock-walk'; }
-      else if (key === 'off_unlock') { pillId = 'pill-lock-off'; statId = 'stat-lock-off'; }
+      let pillId = '';
+      if (key === 'speed_lock') pillId = 'pill-lock-speed';
+      else if (key === 'walk_lock') pillId = 'pill-lock-walk';
+      else if (key === 'off_unlock') pillId = 'pill-lock-off';
 
       const isAr = (typeof state !== 'undefined' && state.lang === 'ar');
       const pill = document.getElementById(pillId);
-      const stat = document.getElementById(statId);
       if (pill) {
         if (isChecked) {
           pill.innerText = isAr ? '\u0645\u0641\u0639\u0644' : 'ON';
@@ -2214,27 +3537,11 @@
           pill.className = 'lock-pill-badge';
         }
       }
-      if (stat) {
-        stat.innerText = isChecked
-          ? (isAr ? '\u0627\u0644\u0634\u0628\u0643\u0629: \u0645\u0641\u0639\u0644' : 'CAN: ACTIVE')
-          : (isAr ? '\u0627\u0644\u0634\u0628\u0643\u0629: \u0645\u0639\u0637\u0644' : 'CAN: OFF');
-      }
     }
 
     let cachedCanConnected = false;
     function updateCanStatusBadge(isConnected) {
       cachedCanConnected = !!isConnected;
-      const badge = document.getElementById('canbus-status-badge');
-      const txt = document.getElementById('canbus-status-text');
-      if (!badge || !txt) return;
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar');
-      if (isConnected) {
-        badge.className = 'canbus-status-badge connected';
-        txt.innerText = isAr ? '\u0645\u062A\u0635\u0644 \u0628\u0627\u0644\u0633\u064A\u0627\u0631\u0629' : 'CANBUS CONNECTED';
-      } else {
-        badge.className = 'canbus-status-badge disconnected';
-        txt.innerText = isAr ? '\u063A\u064A\u0631 \u0645\u062A\u0635\u0644' : 'NOT CONNECTED';
-      }
     }
 
     function applySavedSettingsJson(jsonStr) {
@@ -2261,21 +3568,9 @@
           if (pInput) pInput.value = s.plateText;
           updateLicensePlateText(s.plateText);
         }
-        if (s.speedLock !== undefined) {
-          const chk = document.getElementById('chk-speed-lock');
-          if (chk) chk.checked = !!s.speedLock;
-          updateLockPillUi('speed_lock', !!s.speedLock);
-        }
-        if (s.walkLock !== undefined) {
-          const chk = document.getElementById('chk-walk-lock');
-          if (chk) chk.checked = !!s.walkLock;
-          updateLockPillUi('walk_lock', !!s.walkLock);
-        }
-        if (s.offUnlock !== undefined) {
-          const chk = document.getElementById('chk-off-unlock');
-          if (chk) chk.checked = !!s.offUnlock;
-          updateLockPillUi('off_unlock', !!s.offUnlock);
-        }
+        if (s.speedLock !== undefined) updateLockPillUi('speed_lock', !!s.speedLock);
+        if (s.walkLock !== undefined) updateLockPillUi('walk_lock', !!s.walkLock);
+        if (s.offUnlock !== undefined) updateLockPillUi('off_unlock', !!s.offUnlock);
         if (s.autoBoot !== undefined) {
           state.autoBoot = !!s.autoBoot;
           const chk = document.getElementById('chk-auto-boot');
@@ -2295,6 +3590,24 @@
         applyFuelWarnSettings(s);
         applyTyreWarnSettings(s);
         applySpeedAlertSettings(s);
+        if (s.tripAAutoReset !== undefined) {
+          state.tripAAutoReset = !!s.tripAAutoReset;
+          const chkTripAuto = document.getElementById('chk-trip-a-auto-reset');
+          if (chkTripAuto) chkTripAuto.checked = state.tripAAutoReset;
+        }
+        if (s.uiThemeMode) uiThemeMode = (s.uiThemeMode === 'light' || s.uiThemeMode === 'auto') ? s.uiThemeMode : 'dark';
+        if (s.uiAccent) uiAccentId = normalizePaletteKey(s.uiAccent, 'electric_blue');
+        if (s.bg3dMode) bg3dMode = (s.bg3dMode === 'light' || s.bg3dMode === 'auto') ? s.bg3dMode : 'dark';
+        if (s.bg3dTint) bg3dTint = normalizePaletteKey(s.bg3dTint, 'teal');
+        if (s.wpBgMode) wpBgMode = (s.wpBgMode === 'light' || s.wpBgMode === 'dark' || s.wpBgMode === 'auto' || s.wpBgMode === 'image') ? s.wpBgMode : 'same';
+        if (s.wpBgTint) wpBgTint = normalizePaletteKey(s.wpBgTint, 'teal');
+        applyUiTheme(false);
+        applyBackdropTheme(false);
+        if (s.widgetLayoutLocked !== undefined) {
+          onWidgetLockChanged(!!s.widgetLayoutLocked);
+        }
+        refreshWidgetPagesUi();
+        refreshVersionBadge();
       } catch(e) {
         console.error('[Settings] Error applying saved settings JSON:', e);
       }
@@ -2318,6 +3631,8 @@
           if (legacyLang) initialLang = legacyLang;
         } catch(e) {}
         setLanguage(initialLang);
+        applyUiTheme(false);
+        applyBackdropTheme(false);
       }
       if (!state.defaultPage) {
         try {
@@ -2374,20 +3689,6 @@
       cachedAmbient = temp;
       const aEl = document.getElementById('val-ambient');
       if (aEl) aEl.innerText = window.toLangDigits(temp);
-      const barAmb = document.getElementById('bar-ambient');
-      if (barAmb) {
-        // Interactive horizontal bar: maps -5C..50C to 8%..100% width
-        const pct = Math.max(8, Math.min(100, Math.round(((temp + 5) / 55) * 100)));
-        barAmb.style.height = '100%';
-        barAmb.style.width = pct + '%';
-        if (temp >= 36) {
-          barAmb.style.background = 'linear-gradient(90deg, #fdba74, #fca5a5)';
-          barAmb.style.boxShadow = '0 0 8px rgba(253, 186, 116, 0.55)';
-        } else {
-          barAmb.style.background = 'linear-gradient(90deg, #93c5fd, #7dd3fc, #bae6fd)';
-          barAmb.style.boxShadow = '0 0 8px rgba(186, 230, 253, 0.55)';
-        }
-      }
     }
 
     function updateInstFuelDisplay() {
@@ -2434,10 +3735,6 @@
 
     function updateFuelDisplays() {
       updateInstFuelDisplay();
-      const fAvgEl = document.getElementById('val-avg-fuel');
-      if (fAvgEl) fAvgEl.innerText = window.toLangDigits(Number(cachedAvgFuel).toFixed(1));
-      const cEl = document.getElementById('val-coolant');
-      if (cEl) cEl.innerText = window.toLangDigits(cachedCoolant);
       calculateInstantRange();
       updateFuelRemainingDisplay();
     }
@@ -2448,37 +3745,15 @@
         updateCanStatusBadge(data.canConnected);
       }
 
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar');
       if (data.locks) {
         if (data.locks.speedLock !== undefined && data.locks.speedLock >= 0) {
-          const isSpeedOn = data.locks.speedLock > 1;
-          const chk = document.getElementById('chk-speed-lock');
-          if (chk && !chk.matches(':focus')) {
-            chk.checked = isSpeedOn;
-            updateLockPillUi('speed_lock', isSpeedOn);
-            const stat = document.getElementById('stat-lock-speed');
-            if (stat) stat.innerText = isAr ? (isSpeedOn ? '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0641\u0639\u0644)' : '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0639\u0637\u0644)') : (isSpeedOn ? 'CAN: ACTIVE (ON)' : 'CAN: ACTIVE (OFF)');
-          }
+          updateLockPillUi('speed_lock', data.locks.speedLock > 1);
         }
         if (data.locks.walkLock !== undefined && data.locks.walkLock >= 0) {
-          const isWalkOn = data.locks.walkLock === 1;
-          const chk = document.getElementById('chk-walk-lock');
-          if (chk && !chk.matches(':focus')) {
-            chk.checked = isWalkOn;
-            updateLockPillUi('walk_lock', isWalkOn);
-            const stat = document.getElementById('stat-lock-walk');
-            if (stat) stat.innerText = isAr ? (isWalkOn ? '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0641\u0639\u0644)' : '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0639\u0637\u0644)') : (isWalkOn ? 'CAN: ACTIVE (ON)' : 'CAN: ACTIVE (OFF)');
-          }
+          updateLockPillUi('walk_lock', data.locks.walkLock === 1);
         }
         if (data.locks.offUnlock !== undefined && data.locks.offUnlock >= 0) {
-          const isOffOn = data.locks.offUnlock === 1;
-          const chk = document.getElementById('chk-off-unlock');
-          if (chk && !chk.matches(':focus')) {
-            chk.checked = isOffOn;
-            updateLockPillUi('off_unlock', isOffOn);
-            const stat = document.getElementById('stat-lock-off');
-            if (stat) stat.innerText = isAr ? (isOffOn ? '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0641\u0639\u0644)' : '\u0627\u0644\u0634\u0628\u0643\u0629: \u0646\u0634\u0637 (\u0645\u0639\u0637\u0644)') : (isOffOn ? 'CAN: ACTIVE (ON)' : 'CAN: ACTIVE (OFF)');
-          }
+          updateLockPillUi('off_unlock', data.locks.offUnlock === 1);
         }
       }
 
@@ -2488,8 +3763,6 @@
       }
       if (data.coolant !== undefined) {
         cachedCoolant = data.coolant;
-        const cEl = document.getElementById('val-coolant');
-        if (cEl) cEl.innerText = window.toLangDigits(data.coolant);
       }
       if (data.ambient !== undefined) {
         updateAmbientDisplay(data.ambient);
@@ -2506,8 +3779,6 @@
 
       if (data.avgFuel !== undefined) {
         cachedAvgFuel = data.avgFuel;
-        const fAvgEl = document.getElementById('val-avg-fuel');
-        if (fAvgEl) fAvgEl.innerText = window.toLangDigits(Number(data.avgFuel).toFixed(1));
       }
 
       if (data.range !== undefined) {
@@ -2670,13 +3941,11 @@
 
     function updateSpeed(s) {
       state.telemetry.speed = s;
-      const spdEl = document.getElementById('disp-speed');
-      if (spdEl) spdEl.textContent = window.toLangDigits(s);
     }
 
-    // Telemetry Smooth 0.5s Simulation Loop (when running on browser / demo)
-    setInterval(() => {
-      if (!window.AndroidBridge) {
+    // Telemetry Smooth 0.5s Simulation Loop (browser demo only — zero timer on Android head unit)
+    if (!window.AndroidBridge) {
+      setInterval(() => {
         const time = Date.now() / 2500;
         const simSpeed = Math.round(68 + Math.sin(time) * 18);
         const simInst = Math.round((6.1 + Math.sin(Date.now() / 3000) * 1.4) * 10) / 10;
@@ -2691,8 +3960,8 @@
           fuelCapacity: 55,
           fuelPct: 31
         });
-      }
-    }, 500);
+      }, 500);
+    }
 
     // --- Top Statusbar Connectivity Engine (Bluetooth, Wi-Fi, Cellular) ---
     window.connectivityState = {
@@ -2852,6 +4121,18 @@
       window._connLongPressFired[type] = false;
     };
 
+    window.__onNativeConnectivityPush = function(data) {
+      if (!data) return;
+      try {
+        const parsed = (typeof data === 'string') ? JSON.parse(data) : data;
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.hasOwnProperty('bluetooth')) window.setConnectivityStatus('bluetooth', parsed.bluetooth);
+          if (parsed.hasOwnProperty('wifi')) window.setConnectivityStatus('wifi', parsed.wifi);
+          if (parsed.hasOwnProperty('cellular')) window.setConnectivityStatus('cellular', parsed.cellular);
+        }
+      } catch (e) {}
+    };
+
     window.syncConnectivityFromAndroid = function() {
       if (window.AndroidBridge && typeof window.AndroidBridge.getConnectivityStatusJson === 'function') {
         try {
@@ -2869,7 +4150,9 @@
     };
 
     setTimeout(window.syncConnectivityFromAndroid, 1200);
-    setInterval(window.syncConnectivityFromAndroid, 10000);
+    if (!window.AndroidBridge) {
+      setInterval(window.syncConnectivityFromAndroid, 10000);
+    }
     setInterval(window.pollNativeClockSync, 15000);
 
     /* ========================================================
@@ -2895,13 +4178,12 @@
         'btn-diag-review-cancel': 'إلغاء',
         'btn-diag-review-send': 'إرسال التقرير',
         'm-diag-notice-title': 'تشخيص أعطال Titan',
-        'lbl-diag-auto-n': 'تقارير التجميد والانهيار التلقائية',
         'btn-diag-notice-keep': 'موافق، إبقاء التفعيل',
         'btn-diag-notice-off': 'إيقاف',
         'm-privacy-title': 'سياسة الخصوصية',
         'btn-privacy-close': 'إغلاق',
         'noticeText': 'يمكن لتطبيق Titan Launcher إرسال تقرير فني مختصر تلقائياً إذا تجمّدت الواجهة أو حدث توقف مفاجئ، لمساعدتنا على اكتشاف الأعطال وإصلاحها بسرعة. يمكنك إيقاف هذه الميزة في أي وقت من الإعدادات.',
-        'privacyHtml': '<p><b>لماذا نجمع هذه البيانات؟</b> يحتفظ اللانشر بسجل فني مختصر لأحداث التشغيل (تبديل مصادر الصوت، توجيه الصوت، ضبط الراديو) لتشخيص أسباب التجميد والأعطال وإصلاحها.</p><p><b>ما البيانات التي يتم جمعها؟</b> إصدار التطبيق، طراز الشاشة وإصدار أندرويد، حالة الذاكرة والتخزين والشبكة، مصدر الصوت الحالي، آخر أحداث اللانشر، سجل الخيوط والأعطال المنقّى، ولقطة شاشة عند التجميد (إن كانت مفعّلة).</p><p><b>تنقية الخصوصية:</b> يتم حذف مسارات الملفات، عناوين MAC وIP، البريد الإلكتروني، وبيانات الوسائط والشبكات تلقائياً من السجلات قبل الإرسال. لا نجمع أبداً جهات الاتصال أو الرسائل أو الموقع الجغرافي أو رقم الشاسيه (VIN) أو أي كلمات مرور.</p><p><b>الموافقة على لقطات الشاشة:</b> في البلاغات اليدوية تظهر لك لقطة الشاشة أولاً ولا يتم إرفاقها إلا إذا قمت بتفعيل خيار الموافقة، ويمكنك إرسال البلاغ بدون صورة. وفي التقارير التلقائية يمكنك إيقاف لقطات الشاشة أو التقارير بالكامل من الإعدادات في أي وقت.</p><p><b>مدة الاحتفاظ:</b> تُحفظ التقارير لدى المطور لمدة أقصاها 90 يوماً لغرض التشخيص ثم تُحذف.</p><p><b>للتواصل:</b> saedmagdysms@gmail.com</p><p>آخر تحديث: 2026-12-01</p>',
+        'privacyHtml': '<p><b>لماذا نجمع هذه البيانات؟</b> يحتفظ اللانشر بسجل فني مختصر لأحداث التشغيل (تبديل مصادر الصوت، توجيه الصوت، ضبط الراديو) لتشخيص أسباب التجميد والأعطال وإصلاحها.</p><p><b>ما البيانات التي يتم جمعها؟</b> إصدار التطبيق، طراز الشاشة وإصدار أندرويد، حالة الذاكرة والتخزين والشبكة، مصدر الصوت الحالي، آخر أحداث اللانشر، سجل الخيوط والأعطال المنقّى، ولقطة شاشة عند التجميد (إن كانت مفعّلة).</p><p><b>تنقية الخصوصية:</b> يتم حذف مسارات الملفات، عناوين MAC وIP، البريد الإلكتروني، وبيانات الوسائط والشبكات تلقائياً من السجلات قبل الإرسال. لا نجمع أبداً جهات الاتصال أو الرسائل أو الموقع الجغرافي أو رقم الشاسيه (VIN) أو أي كلمات مرور.</p><p><b>الموافقة على لقطات الشاشة:</b> في البلاغات اليدوية تظهر لك لقطة الشاشة أولاً ولا يتم إرفاقها إلا إذا قمت بتفعيل خيار الموافقة، ويمكنك إرسال البلاغ بدون صورة. وفي التقارير التلقائية يمكنك إيقاف لقطات الشاشة أو التقارير بالكامل من الإعدادات في أي وقت.</p><p><b>مدة الاحتفاظ:</b> تُحفظ التقارير لدى المطور لمدة أقصاها 90 يوماً لغرض التشخيص ثم تُحذف.</p><p><b>للتواصل:</b> <span class="diag-ltr">saedmagdysms@gmail.com</span></p><p>آخر تحديث: <span class="diag-ltr">2026-12-01</span></p>',
         'status_idle': 'جاهز',
         'status_preparing': 'جاري تجهيز المعاينة...',
         'status_sending': 'جاري الإرسال...',
@@ -2942,13 +4224,12 @@
         'btn-diag-review-cancel': 'Cancel',
         'btn-diag-review-send': 'Send Report',
         'm-diag-notice-title': 'Titan Diagnostics',
-        'lbl-diag-auto-n': 'Automatic freeze & crash reports',
         'btn-diag-notice-keep': 'OK, keep enabled',
         'btn-diag-notice-off': 'Turn off',
         'm-privacy-title': 'Privacy Policy',
         'btn-privacy-close': 'Close',
         'noticeText': 'Titan Launcher can automatically send a short technical diagnostic report if the interface freezes or the app crashes, helping us find and fix issues faster. You can turn this off at any time from Settings.',
-        'privacyHtml': '<p><b>Why we collect data:</b> the launcher keeps a short technical event log (source switches, audio routing, radio tuning) so we can diagnose freezes and crashes.</p><p><b>What is collected:</b> app version, device model and Android version, memory/storage/network state, current audio source, recent launcher events, sanitized thread dumps/logs, and (when enabled) a screen capture.</p><p><b>Privacy scrubbing:</b> file paths, MAC/IP addresses, email addresses, and media/network metadata fields are automatically redacted from logs before upload. We never collect contacts, messages, location, VIN/IMEI, or passwords.</p><p><b>Consent:</b> for manual reports, you preview the screenshot first and it is only attached if you tick the optional checkbox—you can still send the report without a screenshot. Automatic reports and screenshots can be turned off anytime in Settings.</p><p><b>Retention:</b> reports are kept by the developer for up to 90 days for troubleshooting, then deleted.</p><p><b>Contact:</b> saedmagdysms@gmail.com</p><p>Last updated: 2026-12-01.</p>',
+        'privacyHtml': '<p><b>Why we collect data:</b> the launcher keeps a short technical event log (source switches, audio routing, radio tuning) so we can diagnose freezes and crashes.</p><p><b>What is collected:</b> app version, device model and Android version, memory/storage/network state, current audio source, recent launcher events, sanitized thread dumps/logs, and (when enabled) a screen capture.</p><p><b>Privacy scrubbing:</b> file paths, MAC/IP addresses, email addresses, and media/network metadata fields are automatically redacted from logs before upload. We never collect contacts, messages, location, VIN/IMEI, or passwords.</p><p><b>Consent:</b> for manual reports, you preview the screenshot first and it is only attached if you tick the optional checkbox—you can still send the report without a screenshot. Automatic reports and screenshots can be turned off anytime in Settings.</p><p><b>Retention:</b> reports are kept by the developer for up to 90 days for troubleshooting, then deleted.</p><p><b>Contact:</b> <span class="diag-ltr">saedmagdysms@gmail.com</span></p><p>Last updated: <span class="diag-ltr">2026-12-01</span>.</p>',
         'status_idle': 'Idle',
         'status_preparing': 'Preparing preview...',
         'status_sending': 'Sending...',
@@ -2989,13 +4270,12 @@
         'btn-diag-review-cancel': 'Отмена',
         'btn-diag-review-send': 'Отправить',
         'm-diag-notice-title': 'Диагностика Titan',
-        'lbl-diag-auto-n': 'Автоотчёты о зависаниях и сбоях',
         'btn-diag-notice-keep': 'ОК, оставить включённым',
         'btn-diag-notice-off': 'Выключить',
         'm-privacy-title': 'Политика конфиденциальности',
         'btn-privacy-close': 'Закрыть',
         'noticeText': 'Titan Launcher может автоматически отправлять краткий технический отчёт при зависании интерфейса или сбое, чтобы быстрее находить и исправлять ошибки. Вы можете отключить это в любой момент в Настройках.',
-        'privacyHtml': '<p><b>Зачем собираются данные:</b> лаунчер ведёт краткий технический журнал событий (переключение источников звука, маршрутизация аудио, настройка радио) для диагностики зависаний и сбоев.</p><p><b>Что собирается:</b> версия приложения, модель устройства и версия Android, состояние памяти/хранилища/сети, текущий источник звука, последние события лаунчера, очищенные логи и дампы потоков, а также скриншот (если разрешено).</p><p><b>Очистка личных данных:</b> пути к файлам, MAC/IP-адреса, адреса электронной почты и метаданные медиа/сетей автоматически удаляются из логов до отправки. Контакты, сообщения, геолокация, VIN/IMEI и пароли никогда не собираются.</p><p><b>Согласие:</b> при ручной отправке вы сначала видите скриншот — он прикрепляется только при установленной галочке, а отчёт можно отправить и без него. Автоотчёты и скриншоты можно отключить в Настройках.</p><p><b>Хранение:</b> отчёты хранятся у разработчика до 90 дней для устранения ошибок, затем удаляются.</p><p><b>Контакт:</b> saedmagdysms@gmail.com</p><p>Обновлено: 2026-12-01.</p>',
+        'privacyHtml': '<p><b>Зачем собираются данные:</b> лаунчер ведёт краткий технический журнал событий (переключение источников звука, маршрутизация аудио, настройка радио) для диагностики зависаний и сбоев.</p><p><b>Что собирается:</b> версия приложения, модель устройства и версия Android, состояние памяти/хранилища/сети, текущий источник звука, последние события лаунчера, очищенные логи и дампы потоков, а также скриншот (если разрешено).</p><p><b>Очистка личных данных:</b> пути к файлам, MAC/IP-адреса, адреса электронной почты и метаданные медиа/сетей автоматически удаляются из логов до отправки. Контакты, сообщения, геолокация, VIN/IMEI и пароли никогда не собираются.</p><p><b>Согласие:</b> при ручной отправке вы сначала видите скриншот — он прикрепляется только при установленной галочке, а отчёт можно отправить и без него. Автоотчёты и скриншоты можно отключить в Настройках.</p><p><b>Хранение:</b> отчёты хранятся у разработчика до 90 дней для устранения ошибок, затем удаляются.</p><p><b>Контакт:</b> <span class="diag-ltr">saedmagdysms@gmail.com</span></p><p>Обновлено: <span class="diag-ltr">2026-12-01</span>.</p>',
         'status_idle': 'Готово',
         'status_preparing': 'Подготовка предпросмотра...',
         'status_sending': 'Отправка...',
@@ -3053,7 +4333,11 @@
       var statusEl = document.getElementById('diag-status');
       if (statusEl) statusEl.innerText = text;
       var reviewStatusEl = document.getElementById('diag-review-status');
-      if (reviewStatusEl && !diagPreviewLoading) reviewStatusEl.innerText = text;
+      if (reviewStatusEl && !diagPreviewLoading) {
+        if (window.__diagConsentOk) reviewStatusEl.innerText = diagTxt('consentOk');
+        else if (status === 'idle') reviewStatusEl.innerText = '';
+        else reviewStatusEl.innerText = text;
+      }
     }
 
     function refreshDiagnosticsLanguage() {
@@ -3065,7 +4349,7 @@
           'lbl-diag-shots', 'desc-diag-shots',
           'm-diag-review-title', 'lbl-diag-review-note', 'lbl-diag-review-data',
           'lbl-diag-consent', 'btn-diag-review-cancel', 'btn-diag-review-send',
-          'm-diag-notice-title', 'lbl-diag-auto-n', 'btn-diag-notice-keep', 'btn-diag-notice-off',
+          'm-diag-notice-title', 'btn-diag-notice-keep', 'btn-diag-notice-off',
           'm-privacy-title', 'btn-privacy-close'
         ];
         for (var i = 0; i < ids.length; i++) {
@@ -3093,9 +4377,7 @@
       var shotsVal = (info && info.autoScreenshots !== undefined) ? !!info.autoScreenshots : true;
       var autoEl = document.getElementById('chk-diag-auto');
       var shotsEl = document.getElementById('chk-diag-shots');
-      var autoN = document.getElementById('chk-diag-auto-n');
       if (autoEl) autoEl.checked = autoVal;
-      if (autoN) autoN.checked = autoVal;
       if (shotsEl) shotsEl.checked = shotsVal;
       diagInfo = info || diagInfo;
     }
@@ -3123,11 +4405,12 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var modal = document.getElementById('diag-notice-modal');
       if (modal) modal.style.display = 'none';
-      var chkN = document.getElementById('chk-diag-auto-n');
+      var chk = document.getElementById('chk-diag-auto');
       var keep;
       if (keepChoice === true) keep = true;
       else if (keepChoice === false) keep = false;
-      else keep = chkN ? !!chkN.checked : true;
+      else if (chk) keep = !!chk.checked;
+      else keep = (diagInfo && diagInfo.autoReports !== undefined) ? !!diagInfo.autoReports : true;
 
       if (window.AndroidBridge && typeof window.AndroidBridge.setDiagnosticsAutoReports === 'function') {
         window.AndroidBridge.setDiagnosticsAutoReports(keep);
@@ -3135,9 +4418,7 @@
       if (window.AndroidBridge && typeof window.AndroidBridge.markDiagnosticsNoticeSeen === 'function') {
         window.AndroidBridge.markDiagnosticsNoticeSeen();
       }
-      var chk = document.getElementById('chk-diag-auto');
       if (chk) chk.checked = keep;
-      if (chkN) chkN.checked = keep;
       showLauncherToast(keep ? diagTxt('auto_on_toast') : diagTxt('auto_off_toast'), 2800);
     }
 
@@ -3175,7 +4456,7 @@
       var info = diagInfo || diagLoadInfo() || {};
       var lines = [];
       lines.push(diagTxt('descSummary') + ':');
-      lines.push('v' + (info.versionName || '2.1.8') + ' (' + (info.versionCode !== undefined ? info.versionCode : 12) + ')');
+      lines.push('v' + (info.versionName || '2.2.1') + ' (' + (info.versionCode !== undefined ? info.versionCode : 15) + ')');
       if (info.deviceModel) lines.push(info.deviceModel);
       if (preview.state) lines.push(preview.state);
       lines.push(diagTxt('eventsCount') + ': ' + (preview.events || 0));
@@ -3209,6 +4490,8 @@
 
       var chk = document.getElementById('chk-diag-consent');
       if (chk) chk.checked = false;
+      var consentRowEl = document.getElementById('diag-consent-row');
+      if (consentRowEl) consentRowEl.classList.remove('is-checked');
       window.__diagConsentOk = false;
       diagHasShot = false;
 
@@ -3244,9 +4527,13 @@
     function updateDiagnosticsSendState() {
       var chk = document.getElementById('chk-diag-consent');
       var ok = !!(chk && chk.checked);
-      var lbl = document.getElementById('lbl-diag-consent');
-      if (lbl) lbl.innerText = ok ? diagTxt('consentOk') : diagTxt('lbl-diag-consent');
       window.__diagConsentOk = ok;
+      var row = document.getElementById('diag-consent-row');
+      if (row) row.classList.toggle('is-checked', ok);
+      var statusEl = document.getElementById('diag-review-status');
+      if (statusEl && !diagPreviewLoading) {
+        statusEl.innerText = ok ? diagTxt('consentOk') : '';
+      }
     }
 
     function closeDiagnosticsReview(e) {
@@ -3256,6 +4543,8 @@
       if (modal) modal.style.display = 'none';
       var chk = document.getElementById('chk-diag-consent');
       if (chk) chk.checked = false;
+      var row = document.getElementById('diag-consent-row');
+      if (row) row.classList.remove('is-checked');
       var btn = document.getElementById('btn-diag-review-send');
       if (btn) btn.disabled = false;
       var st = document.getElementById('diag-review-status');
@@ -3283,8 +4572,6 @@
       }
       var chk = document.getElementById('chk-diag-auto');
       if (chk) chk.checked = v;
-      var chkN = document.getElementById('chk-diag-auto-n');
-      if (chkN) chkN.checked = v;
       if (typeof updateDiagnosticsStatusText === 'function') updateDiagnosticsStatusText();
       showLauncherToast(v ? diagTxt('auto_on_toast') : diagTxt('auto_off_toast'), 2800);
     }
@@ -3344,9 +4631,17 @@
    PHASE 1 INSTANT BOOT (HUD, Clock, Telemetry, Controls & Quick Apps)
    ============================================================================ */
 (function bootPhase1Hud() {
+  // Weak-GPU heuristic for the studio blur (see shinewave-studio.css).
+  try {
+    var cores = navigator.hardwareConcurrency || 8;
+    var mem = navigator.deviceMemory || 8;
+    if (cores <= 4 || mem <= 2) document.documentElement.classList.add('titan-reduce-blur');
+  } catch (e) {}
   autoFitViewport();
   startDigitalClock();
   setupInstantButtons();
+  initSettingsExpanders();
+  if (typeof initSettingsAutoSave === 'function') initSettingsAutoSave();
   loadSavedSettings();
   initDiagnosticsUi();
   updateFuelDisplays();
@@ -3358,9 +4653,7 @@
     if (typeof window.onResize3D === 'function') window.onResize3D();
   });
 
-  if (window.location.hash === '#drawer') {
-    setTimeout(() => { if (typeof openAppDrawer === 'function') openAppDrawer(); }, 200);
-  } else if (window.location.hash === '#settings') {
+  if (window.location.hash === '#settings') {
     setTimeout(() => { if (typeof openSettings === 'function') openSettings(); }, 200);
   } else if (window.location.hash === '#sunroof') {
     setTimeout(() => { if (typeof openSunroofModal === 'function') openSunroofModal(); }, 200);
@@ -3369,4 +4662,51 @@
   window.__cockpitHudReady = true;
   window.__cockpitHudReadyMs = Math.round(performance.now());
   console.log('[CockpitUI] Phase 1 HUD interactive in ' + window.__cockpitHudReadyMs + 'ms');
+})();
+
+/* e30001 reliable resting .win11-expander-chev read: after 	ransition-duration:0; getPropertyValue; webkitTransform. */
+window.titanChevronRestingTransform = function (cardOrChev) {
+  var chev = null;
+  if (cardOrChev) {
+    if (cardOrChev.classList && cardOrChev.classList.contains('win11-expander-chev')) chev = cardOrChev;
+    else chev = cardOrChev.querySelector ? cardOrChev.querySelector('.win11-expander-chev') : null;
+  }
+  if (!chev) return null;
+  var prevTransition = chev.style.transition, prevDuration = chev.style.transitionDuration;
+  chev.style.transition = 'none'; chev.style.transitionDuration = '0s';
+  void chev.offsetWidth; /* force reflow to resting state */
+  var cs = window.getComputedStyle(chev);
+  var val = cs.getPropertyValue('transform') || cs.getPropertyValue('-webkit-transform') || cs.webkitTransform || 'none';
+  chev.style.transition = prevTransition; chev.style.transitionDuration = prevDuration;
+  return val;
+};
+/* e30001 robust inline fallback: guarantee resting arrow (down closed / up open) even if CSS !important is shadowed. */
+(function () {
+  function applyChevTransform(card, open) {
+    if (!card) return;
+    var chev = card.classList && card.classList.contains('win11-expander-chev') ? card : (card.querySelector ? card.querySelector('.win11-expander-chev') : null);
+    if (!chev) return;
+    if (chev.style.display === 'none' || card.classList.contains('master-off')) return;
+    chev.style.setProperty('transform', open ? 'rotate(180deg)' : 'rotate(0deg)', 'important');
+  }
+  var orig = window.titanApplyExpanderState;
+  if (typeof orig === 'function' && !orig.__chevWrapped) {
+    window.titanApplyExpanderState = function (card, open) { orig(card, open); applyChevTransform(card, !!open); };
+    window.titanApplyExpanderState.__chevWrapped = true;
+  }
+  /* wrap resting reader to fall back to resting rotation when computed 	ransform is 
+one */
+  var origRead = window.titanChevronRestingTransform;
+  window.titanChevronRestingTransform = function (cardOrChev) {
+    var chev = null;
+    if (cardOrChev) { if (cardOrChev.classList && cardOrChev.classList.contains('win11-expander-chev')) chev = cardOrChev; else if (cardOrChev.querySelector) chev = cardOrChev.querySelector('.win11-expander-chev'); }
+    var open = false;
+    if (chev) { var card = chev.closest ? chev.closest('.win11-expander') : null; open = !!(card && card.classList.contains('open')); }
+    var v = (typeof origRead === 'function') ? origRead(cardOrChev) : null;
+    if (!v || v === 'none') {
+      if (chev && (chev.style.display === 'none' || (chev.closest && chev.closest('.win11-expander') && chev.closest('.win11-expander').classList.contains('master-off')))) return 'none';
+      return open ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+    return v;
+  };
 })();

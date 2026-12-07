@@ -1,5 +1,6 @@
 package com.dongfeng.shinecockpit.shinewave.internet;
 
+import android.os.Process;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -20,8 +21,10 @@ import java.security.cert.X509Certificate;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.HostnameVerifier;
@@ -399,16 +402,31 @@ public final class LocalStreamProxy {
 
     private void ensureStarted() throws IOException {
         if (clientExecutor == null || clientExecutor.isShutdown()) {
-            clientExecutor = Executors.newCachedThreadPool(new ThreadFactory() {
-                private final AtomicInteger seq = new AtomicInteger(1);
+            ThreadPoolExecutor exec = new ThreadPoolExecutor(
+                    2, 4, 30L, TimeUnit.SECONDS,
+                    new LinkedBlockingQueue<Runnable>(32),
+                    new ThreadFactory() {
+                        private final AtomicInteger seq = new AtomicInteger(1);
 
-                @Override
-                public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "SW-ProxyClient-" + seq.getAndIncrement());
-                    t.setDaemon(true);
-                    return t;
-                }
-            });
+                        @Override
+                        public Thread newThread(final Runnable r) {
+                            Thread t = new Thread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                                    } catch (Throwable ignored) {}
+                                    r.run();
+                                }
+                            }, "SW-ProxyClient-" + seq.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    },
+                    new ThreadPoolExecutor.DiscardOldestPolicy()
+            );
+            exec.allowCoreThreadTimeOut(true);
+            clientExecutor = exec;
         }
         if (running && serverSocket != null && !serverSocket.isClosed() && listenPort > 0) {
             return;

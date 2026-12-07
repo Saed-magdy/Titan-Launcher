@@ -129,9 +129,23 @@ public final class PlaybackStateModel {
     }
 
     /**
+     * Compact signature covering all non-artwork playback fields for state deduplication.
+     */
+    public synchronized String buildCoreStateSignature() {
+        return source.getKey() + "|" + (title != null ? title : "") + "|" + (artist != null ? artist : "")
+                + "|" + (album != null ? album : "") + "|" + playing + "|" + positionSec + "|" + durationSec
+                + "|" + repeatMode.getKey() + "|" + shuffleEnabled + "|" + radioType + "|" + radioFreqKhz
+                + "|" + radioStatus + "|" + btConnected + "|" + externalPackage + "|" + externalLabel;
+    }
+
+    /**
      * Serializes the current audio state for immediate delivery to window.onShineWaveState(json).
      */
     public synchronized JSONObject toJson() {
+        return toJson(true);
+    }
+
+    public synchronized JSONObject toJson(boolean includeArtwork) {
         JSONObject json = new JSONObject();
         try {
             json.put("available", true);
@@ -151,7 +165,9 @@ public final class PlaybackStateModel {
             json.put("btConnected", btConnected);
             json.put("externalPackage", externalPackage);
             json.put("externalLabel", externalLabel);
-            if (albumArtDataUrl != null && !albumArtDataUrl.isEmpty()) {
+            if (!includeArtwork) {
+                json.put("albumArtUnchanged", true);
+            } else if (albumArtDataUrl != null && !albumArtDataUrl.isEmpty()) {
                 json.put("albumArt", albumArtDataUrl);
             } else {
                 json.put("albumArt", JSONObject.NULL);

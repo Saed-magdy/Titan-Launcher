@@ -414,6 +414,66 @@ public final class FmAmTunerController {
         return autoScanning;
     }
 
+    /**
+     * Fine-tunes and re-locks the current frequency (checking +/-1 step if current signal is weak/invalid)
+     * so weak stations snap cleanly and audio policy/mute stays active.
+     */
+    public void enhanceSignalAsync() {
+        if (autoScanning) return;
+        final long gen = tuneGen.incrementAndGet();
+        final int targetBand = currentBand;
+        final int baseFreq = clampFrequency(targetBand, currentFreqKhz);
+        final int step = (targetBand == BAND_FM) ? 100 : 9;
+        executeWorker(new Runnable() {
+            @Override
+            public void run() {
+                if (gen != tuneGen.get()) return;
+                if (!connectSync()) {
+                    if (listener != null) listener.onStatusMessage("موالف السيارة غير متصل");
+                    return;
+                }
+                factoryBridge.cancelPendingTune();
+                setBandInternal(targetBand);
+                setMuteInternal(false);
+
+                TunerStatus cur = readTunerStatusInternal();
+                int bestFreq = baseFreq;
+                boolean bestValid = cur != null && cur.validStation;
+                boolean bestStereo = cur != null && cur.stereo;
+                int bestLevel = cur != null ? cur.signalLevel : -1;
+
+                if (!bestValid) {
+                    int[] candidates = new int[] {
+                            clampFrequency(targetBand, baseFreq - step),
+                            clampFrequency(targetBand, baseFreq + step)
+                    };
+                    for (int cand : candidates) {
+                        if (cand == baseFreq || gen != tuneGen.get()) continue;
+                        sendTuneDirect(cand);
+                        sleepQuietly(180L);
+                        TunerStatus st = readTunerStatusInternal();
+                        if (st != null && st.validStation && (!bestValid || st.signalLevel > bestLevel)) {
+                            bestValid = true;
+                            bestStereo = st.stereo;
+                            bestLevel = st.signalLevel;
+                            bestFreq = cand;
+                        }
+                    }
+                }
+
+                if (gen != tuneGen.get()) return;
+                sendTuneDirect(bestFreq);
+                setMuteInternal(false);
+                applyConfirmedState(targetBand, bestFreq);
+                if (listener != null) {
+                    listener.onStatusMessage(bestValid
+                            ? (bestStereo ? "تم تحسين الإشارة • ستيريو نقي" : "تم تحسين وتثبيت الإشارة")
+                            : "تم تثبيت التردد الحالي");
+                }
+            }
+        });
+    }
+
     private void setMuteInternal(boolean muted) {
         if (tunerApi != null) {
             try {

@@ -45,6 +45,8 @@ final class FuelWarningMonitor {
     private int mLastWarned;
     private int mPendingLevel = 0;
     private long mPendingSinceMs = 0L;
+    /** Silences remaining fuel popups for the current launcher session ("Remind later / Mute for trip"). */
+    private boolean mMutedForTrip = false;
 
     private String mCachedSettingsJson = null;
     private boolean mCachedEnabled = true;
@@ -79,6 +81,12 @@ final class FuelWarningMonitor {
                 }
             }
             if (stillWarned != mLastWarned) saveLastWarned(stillWarned);
+            if (stillWarned == 0) mMutedForTrip = false;
+        }
+
+        if (mMutedForTrip) {
+            mPendingLevel = 0;
+            return 0;
         }
 
         // Lowest level the tank has reached that was not warned yet.
@@ -103,6 +111,12 @@ final class FuelWarningMonitor {
         mPendingLevel = 0;
         saveLastWarned(candidate);
         return candidate;
+    }
+
+    /** Mutes further low-fuel alerts until the launcher restarts or the tank is refueled. */
+    synchronized void muteForTrip() {
+        mMutedForTrip = true;
+        mPendingLevel = 0;
     }
 
     private void saveLastWarned(int level) {
