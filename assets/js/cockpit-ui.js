@@ -3684,17 +3684,23 @@
     let cachedAmbient = 24;
     let cachedAvgFuel = 6.5;
     let cachedCoolant = 90;
+    // Until the car sends its first reading, show "--" instead of the
+    // placeholder numbers above, so the driver never sees made-up values.
+    let hasFuelData = false;
+    let hasConsData = false;
+    let hasAmbientData = false;
 
     function updateAmbientDisplay(temp) {
       cachedAmbient = temp;
       const aEl = document.getElementById('val-ambient');
-      if (aEl) aEl.innerText = window.toLangDigits(temp);
+      if (aEl) aEl.innerText = hasAmbientData ? window.toLangDigits(temp) : '--';
     }
 
     function updateInstFuelDisplay() {
       const fInstEl = document.getElementById('val-inst-fuel');
       const uInstEl = document.getElementById('unit-inst-fuel');
       if (!fInstEl) return;
+      if (!hasConsData) { fInstEl.innerText = '--'; return; }
       const isAr = (state.lang === 'ar');
       if (cachedCurrentSpeed <= 0) {
         if (cachedInstFuel > 0.05 && cachedInstFuel <= 5.0) {
@@ -3712,7 +3718,7 @@
 
     function updateRangeDisplay() {
       const rEl = document.getElementById('val-range');
-      if (rEl) rEl.innerText = window.toLangDigits(cachedRange);
+      if (rEl) rEl.innerText = hasFuelData ? window.toLangDigits(cachedRange) : '--';
     }
 
     function calculateInstantRange() {
@@ -3728,6 +3734,12 @@
 
     function updateFuelRemainingDisplay() {
       const fpEl = document.getElementById('val-fuel-pct');
+      if (!hasFuelData) {
+        if (fpEl) fpEl.innerText = '--';
+        const flEmpty = document.getElementById('val-fuel-liters');
+        if (flEmpty) flEmpty.innerText = '--';
+        return;
+      }
       if (fpEl) fpEl.innerText = (state.lang === 'ar') ? ('%' + window.toLangDigits(cachedFuelPct)) : (window.toLangDigits(cachedFuelPct) + '%');
       const flEl = document.getElementById('val-fuel-liters');
       if (flEl) flEl.innerText = window.toLangDigits(Number(cachedFuelRemain).toFixed(1));
@@ -3765,11 +3777,13 @@
         cachedCoolant = data.coolant;
       }
       if (data.ambient !== undefined) {
+        hasAmbientData = true;
         updateAmbientDisplay(data.ambient);
       }
 
       if (data.instFuel !== undefined) {
         cachedInstFuel = data.instFuel;
+        hasConsData = true;
         const now = Date.now();
         if (now - lastInstFuelUpdate >= 800 || lastInstFuelUpdate === 0) {
           lastInstFuelUpdate = now;
@@ -3783,6 +3797,7 @@
 
       if (data.range !== undefined) {
         cachedRange = data.range;
+        hasFuelData = true;
         const now = Date.now();
         if (now - lastRangeUpdate >= 10000 || lastRangeUpdate === 0) {
           lastRangeUpdate = now;
@@ -3793,6 +3808,7 @@
       if (data.fuelPct !== undefined || data.fuelRemain !== undefined) {
         if (data.fuelPct !== undefined) cachedFuelPct = data.fuelPct;
         if (data.fuelRemain !== undefined) cachedFuelRemain = data.fuelRemain;
+        hasFuelData = true;
         updateFuelRemainingDisplay();
       }
 
