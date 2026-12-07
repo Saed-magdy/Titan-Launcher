@@ -1941,6 +1941,11 @@
       justify-content: center;
       overflow: hidden;
       animation: sunroofCardPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      /* Follow the launcher language: Open first on the left in English and
+         Russian, Open first on the right in Arabic. */
+      direction: ltr !important;
+    }
+    html[lang='ar'] .sunroof-floating-card {
       direction: rtl !important;
     }
     .sunroof-floating-card::before {
