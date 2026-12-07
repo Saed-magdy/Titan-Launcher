@@ -331,7 +331,7 @@
     .statusbar-indicators {
       display: flex;
       align-items: center;
-      gap: 20px;
+      gap: 26px;
       pointer-events: auto;
     }
     .sb-indicator-btn {
@@ -346,6 +346,13 @@
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
+    }
+    /* Larger invisible touch area (about 64x62 px) around each 38 px icon,
+       so the icons are easier to hit while driving. The icons look the same. */
+    .sb-indicator-btn::after {
+      content: '';
+      position: absolute;
+      inset: -12px -13px;
     }
     .sb-indicator-btn:active {
       transform: scale(0.85);
