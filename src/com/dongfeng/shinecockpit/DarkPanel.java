@@ -6,13 +6,17 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -84,44 +88,189 @@ public final class DarkPanel {
     }
 
     public static LinearLayout header(Context ctx, String titleText, final Runnable onClose) {
+        return headerWithBack(ctx, titleText, null, null, onClose);
+    }
+
+    public static LinearLayout headerWithBack(Context ctx, String titleText, String subtitleText,
+                                              final Runnable onBack, final Runnable onClose) {
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        FluentTheme.applyDirection(wrap);
+
         LinearLayout hdr = new LinearLayout(ctx);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
         FluentTheme.applyDirection(hdr);
 
+        boolean rtl = FluentTheme.isRtl();
+        LinearLayout titleCol = new LinearLayout(ctx);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
         TextView tv = new TextView(ctx);
         tv.setText(titleText);
         tv.setTextColor(FluentTheme.text());
         tv.setTextSize(23f);
+        tv.setIncludeFontPadding(false);
         tv.setTypeface(FluentTheme.typefaceForText(ctx, titleText, true));
-        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        tv.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        hdr.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(tv);
 
-        TextView close = new TextView(ctx);
-        close.setText("\u2715");
-        close.setTextColor(FluentTheme.text());
-        close.setTextSize(20f);
-        close.setIncludeFontPadding(false);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(rounded(ctx, FluentTheme.bgRow(), FluentTheme.RADIUS_CONTROL, 0));
-        close.setOnClickListener(new View.OnClickListener() {
+        if (subtitleText != null && !subtitleText.isEmpty()) {
+            TextView sub = new TextView(ctx);
+            sub.setText(subtitleText);
+            sub.setTextColor(FluentTheme.textDim());
+            sub.setTextSize(14f);
+            sub.setIncludeFontPadding(false);
+            sub.setTypeface(FluentTheme.typefaceForText(ctx, subtitleText, false));
+            sub.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = CockpitLayout.dp(ctx, 5);
+            titleCol.addView(sub, slp);
+        }
+
+        ImageView backBtn = onBack != null
+                ? iconButton(ctx, CockpitVectorIcon.BACK, FluentTheme.text(), onBack) : null;
+        ImageView closeBtn = onClose != null
+                ? iconButton(ctx, CockpitVectorIcon.CLOSE, FluentTheme.text(), onClose) : null;
+
+        int btnSz = CockpitLayout.dp(ctx, 44);
+        int gap = CockpitLayout.dp(ctx, 12);
+        if (rtl) {
+            if (closeBtn != null) {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(btnSz, btnSz);
+                clp.rightMargin = gap;
+                hdr.addView(closeBtn, clp);
+            }
+            hdr.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (backBtn != null) {
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(btnSz, btnSz);
+                blp.leftMargin = gap;
+                hdr.addView(backBtn, blp);
+            }
+        } else {
+            if (backBtn != null) {
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(btnSz, btnSz);
+                blp.rightMargin = gap;
+                hdr.addView(backBtn, blp);
+            }
+            hdr.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (closeBtn != null) {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(btnSz, btnSz);
+                clp.leftMargin = gap;
+                hdr.addView(closeBtn, clp);
+            }
+        }
+
+        wrap.addView(hdr, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View divider = new View(ctx);
+        divider.setBackgroundColor(FluentTheme.border());
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, CockpitLayout.dp(ctx, 1)));
+        dlp.topMargin = CockpitLayout.dp(ctx, 14);
+        dlp.bottomMargin = CockpitLayout.dp(ctx, 16);
+        wrap.addView(divider, dlp);
+
+        return wrap;
+    }
+
+    public static ImageView iconButton(Context ctx, String iconType, int iconColor, final Runnable onClick) {
+        ImageView iv = new ImageView(ctx);
+        iv.setImageDrawable(new CockpitVectorIcon(ctx, iconType, iconColor, 2.1f));
+        int pad = CockpitLayout.dp(ctx, 11);
+        iv.setPadding(pad, pad, pad, pad);
+        iv.setBackground(FluentTheme.interactiveSurface(ctx, FluentTheme.bgRow(), 12, FluentTheme.border()));
+        iv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (onClose != null) onClose.run();
+                if (onClick != null) onClick.run();
             }
         });
-        int sz = CockpitLayout.dp(ctx, 42);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(sz, sz);
-        clp.setMarginStart(CockpitLayout.dp(ctx, 12));
-        hdr.addView(close, clp);
+        return iv;
+    }
 
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.bottomMargin = CockpitLayout.dp(ctx, 14);
-        hdr.setLayoutParams(hlp);
-        return hdr;
+    public interface SearchListener {
+        void onQueryChanged(String query);
+    }
+
+    public static LinearLayout searchBar(final Context ctx, String hint, final SearchListener listener) {
+        final LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        FluentTheme.applyDirection(box);
+        box.setBackground(rounded(ctx, FluentTheme.bgRow(), 14, FluentTheme.border()));
+        int padH = CockpitLayout.dp(ctx, 14);
+        box.setPadding(padH, 0, padH, 0);
+
+        ImageView ico = new ImageView(ctx);
+        ico.setImageDrawable(new CockpitVectorIcon(ctx, CockpitVectorIcon.SEARCH, FluentTheme.textDim(), 2.0f));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, 22), CockpitLayout.dp(ctx, 22));
+        ilp.setMarginEnd(CockpitLayout.dp(ctx, 10));
+        box.addView(ico, ilp);
+
+        final EditText input = new EditText(ctx);
+        input.setHint(hint);
+        input.setHintTextColor(FluentTheme.textDim());
+        input.setTextColor(FluentTheme.text());
+        input.setTextSize(17f);
+        input.setTypeface(FluentTheme.typefaceForText(ctx, hint, false));
+        input.setBackgroundColor(Color.TRANSPARENT);
+        input.setSingleLine(true);
+        input.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        input.setPadding(0, CockpitLayout.dp(ctx, 10), 0, CockpitLayout.dp(ctx, 10));
+        box.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final ImageView clear = new ImageView(ctx);
+        clear.setImageDrawable(new CockpitVectorIcon(ctx, CockpitVectorIcon.CLOSE, FluentTheme.textDim(), 2.0f));
+        int cpad = CockpitLayout.dp(ctx, 6);
+        clear.setPadding(cpad, cpad, cpad, cpad);
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                input.setText("");
+            }
+        });
+        box.addView(clear, new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, 32), CockpitLayout.dp(ctx, 32)));
+
+        input.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                box.setBackground(rounded(ctx, FluentTheme.bgRow(), 14,
+                        hasFocus ? FluentTheme.accent() : FluentTheme.border()));
+            }
+        });
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                String q = s == null ? "" : s.toString().trim();
+                clear.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+                if (listener != null) listener.onQueryChanged(q);
+            }
+        });
+
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(ctx, 50));
+        blp.bottomMargin = CockpitLayout.dp(ctx, 14);
+        box.setLayoutParams(blp);
+        return box;
+    }
+
+    public static int wideDialogWidth(Context ctx) {
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int targetW = Math.round(screenW * 0.78f);
+        return Math.min(Math.max(CockpitLayout.dp(ctx, 540), targetW), CockpitLayout.dp(ctx, 720));
     }
 
     public static Dialog show(Context ctx, View panel, final boolean cancelOutside) {
@@ -140,7 +289,7 @@ public final class DarkPanel {
     public static Dialog show(Context ctx, View panel, final boolean cancelOutside, int panelWidth, int panelHeight) {
         return showInternal(ctx, panel, cancelOutside, panelWidth, panelHeight,
                 FluentTheme.ANIM_DIALOG_OPEN_MS, FluentTheme.ANIM_DIALOG_CLOSE_MS,
-                Gravity.TOP, CockpitLayout.dp(ctx, 16), CockpitLayout.dp(ctx, 16));
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL, CockpitLayout.dp(ctx, 28), CockpitLayout.dp(ctx, 16));
     }
 
     /** Windows 11 flyout anchored near the bottom of the content area (above the climate bar). */

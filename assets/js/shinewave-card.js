@@ -1,4 +1,4 @@
-﻿/* ShineWave Media Card - Integrated Zero-Latency Controller inside Titan Launcher.
+/* ShineWave Media Card - Integrated Zero-Latency Controller inside Titan Launcher.
    Pastel-Only Palette, Zero-Duplicate Dispatch, Shuffle & Repeat Support, Direct Studio Opening.
 */
 (function () {
@@ -145,6 +145,8 @@
       if (!document.hidden) requestNativeState();
     });
     window.addEventListener('focus', requestNativeState);
+    window.addEventListener('titan-accent-change', function () { try { drawWave(); } catch (e) {} });
+    window.addEventListener('titan-cockpit-theme-change', function () { try { drawWave(); } catch (e) {} });
   }
 
   /* ---------- 0ms Single-Path Commands ---------- */
@@ -966,45 +968,66 @@
     var xp = x0 + (x1 - x0) * frac;
     ctx.lineCap = 'round';
 
+    var theme = document.documentElement.getAttribute('data-cockpit-theme') || 'classic';
+    var cs = getComputedStyle(document.documentElement);
+    var accentHex = (cs.getPropertyValue('--c-accent') || cs.getPropertyValue('--w-accent') || '').trim() || '#93c5fd';
+    var isLight3d = document.documentElement.classList.contains('bg-3d-light');
+    var isFlatLine = (theme === 'obsidian' || theme === 'nordic');
+
     if (showProg) {
       ctx.beginPath();
       ctx.moveTo(xp, mid);
       ctx.lineTo(x1, mid);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = isLight3d ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = isFlatLine ? 3.5 : 4;
       ctx.stroke();
     }
 
-    var A = amp * 4.0, k = (Math.PI * 2) / 28;
+    var A = isFlatLine ? 0 : (amp * 4.0), k = (Math.PI * 2) / 28;
     ctx.beginPath();
-    for (var x = x0; x <= xp; x += 1.5) {
-      var edge = showProg ? Math.min(1, (xp - x) / 16) : 1;
-      var y = mid + Math.sin(x * k - phase) * A * edge;
-      if (x === x0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    if (isFlatLine) {
+      ctx.moveTo(x0, mid);
+      ctx.lineTo(xp, mid);
+    } else {
+      for (var x = x0; x <= xp; x += 1.5) {
+        var edge = showProg ? Math.min(1, (xp - x) / 16) : 1;
+        var y = mid + Math.sin(x * k - phase) * A * edge;
+        if (x === x0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.lineTo(xp, mid);
     }
-    ctx.lineTo(xp, mid);
 
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.22)';
-    ctx.lineWidth = 8;
-    ctx.stroke();
+    if (theme !== 'nordic') {
+      ctx.save();
+      ctx.globalAlpha = 0.24;
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = isFlatLine ? 7 : 8;
+      ctx.stroke();
+      ctx.restore();
+    }
 
-    var g = ctx.createLinearGradient(x0, 0, Math.max(xp, x0 + 1), 0);
-    g.addColorStop(0, '#93c5fd');
-    g.addColorStop(1, '#a7f3d0');
-    ctx.strokeStyle = g;
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = isFlatLine ? 3.5 : 4;
     ctx.stroke();
 
     if (canScrubSeekBar(m.source)) {
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.26)';
-      ctx.beginPath();
-      ctx.arc(xp, mid, 10.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (theme === 'nordic') {
+        ctx.fillStyle = isLight3d ? '#0F172A' : '#F4F5F7';
+        ctx.fillRect(xp - 2.2, mid - 7, 4.4, 14);
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = accentHex;
+        ctx.beginPath();
+        ctx.arc(xp, mid, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
 
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(xp, mid, 6.8, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = isLight3d ? '#0F172A' : '#F8FAFC';
+        ctx.beginPath();
+        ctx.arc(xp, mid, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 

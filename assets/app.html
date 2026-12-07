@@ -497,6 +497,19 @@
           <div class="settings-tab-pane" id="tab-pane-appearance">
             <div class="lock-control-card win11-stack-card">
               <div class="lock-info-col">
+                <span class="toggle-label" id="lbl-cockpit-theme">Cockpit Theme</span>
+                <span class="lock-can-stat" id="desc-cockpit-theme">Overall visual style for gauges, cards, buttons and icons</span>
+              </div>
+              <div class="win11-seg-row" id="cockpit-theme-row">
+                <button type="button" class="settings-btn win11-seg-btn active" id="cockpit-theme-classic" onclick="setCockpitTheme('classic')">Classic</button>
+                <button type="button" class="settings-btn win11-seg-btn" id="cockpit-theme-obsidian" onclick="setCockpitTheme('obsidian')">Obsidian</button>
+                <button type="button" class="settings-btn win11-seg-btn" id="cockpit-theme-nordic" onclick="setCockpitTheme('nordic')">Nordic</button>
+                <button type="button" class="settings-btn win11-seg-btn" id="cockpit-theme-sapphire" onclick="setCockpitTheme('sapphire')">Sapphire</button>
+              </div>
+            </div>
+
+            <div class="lock-control-card win11-stack-card">
+              <div class="lock-info-col">
                 <span class="toggle-label" id="lbl-ui-theme">Menu &amp; Popup Theme</span>
                 <span class="lock-can-stat" id="desc-ui-theme">Light, Dark, or Auto synced with car headlights</span>
               </div>

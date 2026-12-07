@@ -2011,6 +2011,17 @@
       document.documentElement.style.setProperty('--w-accent-soft', hexToRgbaSoft(hex));
       document.documentElement.style.setProperty('--w-accent-text', accLum >= 0.55 ? '#0A0A0A' : '#FFFFFF');
 
+      // Cockpit HUD accent variables (vivid on dark 3D backdrop, high-contrast on light 3D backdrop)
+      const is3dLight = document.documentElement.classList.contains('bg-3d-light');
+      const cockpitHex = is3dLight ? pal.light : pal.dark;
+      const cockpitLum = hexLuminance(cockpitHex);
+      document.documentElement.style.setProperty('--c-accent', cockpitHex);
+      document.documentElement.style.setProperty('--c-accent-soft', hexToRgbaSoft(cockpitHex));
+      document.documentElement.style.setProperty('--c-accent-glow', hexToRgbaSoft(cockpitHex).replace(/0\.16\)$/, '0.38)'));
+      document.documentElement.style.setProperty('--c-accent-border', hexToRgbaSoft(cockpitHex).replace(/0\.16\)$/, '0.45)'));
+      document.documentElement.style.setProperty('--c-accent-text', cockpitLum >= 0.52 ? '#0A0D12' : '#FFFFFF');
+      try { window.dispatchEvent(new CustomEvent('titan-accent-change', { detail: { hex: cockpitHex, id: uiAccentId } })); } catch (e) {}
+
       ['light', 'dark', 'auto'].forEach(function (m) {
         const b = document.getElementById('theme-mode-' + m);
         if (b) b.classList.toggle('active', uiThemeMode === m);
@@ -2040,6 +2051,32 @@
       applyUiTheme(false);
     }
     window.setUiAccent = setUiAccent;
+
+    // Cockpit Overall Visual Theme (classic | obsidian | nordic | sapphire)
+    var COCKPIT_THEMES = ['classic', 'obsidian', 'nordic', 'sapphire'];
+    var cockpitTheme = 'classic';
+
+    function normalizeCockpitTheme(val) {
+      return COCKPIT_THEMES.indexOf(val) >= 0 ? val : 'classic';
+    }
+
+    function applyCockpitTheme() {
+      cockpitTheme = normalizeCockpitTheme(cockpitTheme);
+      document.documentElement.setAttribute('data-cockpit-theme', cockpitTheme);
+      COCKPIT_THEMES.forEach(function (t) {
+        const b = document.getElementById('cockpit-theme-' + t);
+        if (b) b.classList.toggle('active', cockpitTheme === t);
+      });
+      state.cockpitTheme = cockpitTheme;
+      try { localStorage.setItem('shine_cockpit_theme', cockpitTheme); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('titan-cockpit-theme-change', { detail: { theme: cockpitTheme } })); } catch (e) {}
+    }
+
+    function setCockpitTheme(themeId) {
+      cockpitTheme = normalizeCockpitTheme(themeId);
+      applyCockpitTheme();
+    }
+    window.setCockpitTheme = setCockpitTheme;
 
     window.onAutoHeadlightTheme = function (headlightsOn) {
       autoHeadlightsOn = !!headlightsOn;
@@ -2128,6 +2165,18 @@
       document.documentElement.classList.toggle('bg-3d-light', !is3dDark);
       document.documentElement.classList.toggle('top-hud-light-bg', isTopLight);
       document.documentElement.classList.toggle('top-hud-dark-bg', !isTopLight);
+      // Keep cockpit HUD accent synced with 3D backdrop light/dark contrast
+      try {
+        const accPal = WIN11_ACCENTS[uiAccentId] || WIN11_ACCENTS.electric_blue;
+        const cHex = is3dDark ? accPal.dark : accPal.light;
+        const cLum = hexLuminance(cHex);
+        document.documentElement.style.setProperty('--c-accent', cHex);
+        document.documentElement.style.setProperty('--c-accent-soft', hexToRgbaSoft(cHex));
+        document.documentElement.style.setProperty('--c-accent-glow', hexToRgbaSoft(cHex).replace(/0\.16\)$/, '0.38)'));
+        document.documentElement.style.setProperty('--c-accent-border', hexToRgbaSoft(cHex).replace(/0\.16\)$/, '0.45)'));
+        document.documentElement.style.setProperty('--c-accent-text', cLum >= 0.52 ? '#0A0D12' : '#FFFFFF');
+        window.dispatchEvent(new CustomEvent('titan-accent-change', { detail: { hex: cHex, id: uiAccentId } }));
+      } catch (e) {}
 
       const amb = document.querySelector('.bg-ambient-layer');
       if (amb) {
@@ -2385,9 +2434,12 @@
     try {
       const savedMode = localStorage.getItem('shine_ui_theme_mode');
       const savedAcc = localStorage.getItem('shine_ui_accent');
+      const savedCockpitTheme = localStorage.getItem('shine_cockpit_theme');
       if (savedMode) uiThemeMode = savedMode;
       if (savedAcc) uiAccentId = normalizePaletteKey(savedAcc, 'electric_blue');
+      if (savedCockpitTheme) cockpitTheme = normalizeCockpitTheme(savedCockpitTheme);
       applyUiTheme(false);
+      applyCockpitTheme();
     } catch (e) {}
 
     function setCarColor(hex, el) {
@@ -2456,7 +2508,7 @@
       'shine_cockpit_settings', 'shine_cockpit_lang', 'shine_cockpit_num_format',
       'shine_default_page', 'shine_quick_apps_slots_v3',
       'shine_wave_active_source', 'shine_weather', 'shine_fuel_price',
-      'shine_ui_theme_mode', 'shine_ui_accent'
+      'shine_ui_theme_mode', 'shine_ui_accent', 'shine_cockpit_theme'
     ];
     var pendingRestore = null;
 
@@ -3501,18 +3553,21 @@
       const saveBtn = document.getElementById('btn-save-settings');
       const saveLbl = document.getElementById('lbl-save-settings');
       const toast = document.getElementById('save-toast-msg');
-      const dict = I18N[state.lang] || I18N['ar'];
+      const dict = I18N[state.lang] || I18N['en'];
+      const savedTxt = (state.lang === 'ar')
+        ? '\u2713 \u062A\u0645 \u0627\u0644\u062D\u0641\u0638'
+        : ((state.lang === 'ru') ? '\u2713 \u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E' : '\u2713 Saved');
 
       if (saveBtn) saveBtn.classList.add('saved-success');
-      if (saveLbl) saveLbl.innerText = '\u2713 \u062A\u0645 \u0627\u0644\u062D\u0641\u0638';
-      // e20026: no other window/popover + no rise; the SAME box turns green with a classic check ✓.
+      if (saveLbl) saveLbl.innerText = savedTxt;
       if (toast) { toast.innerText = ''; toast.style.display = 'none'; }
 
       setTimeout(() => {
+        if (typeof closeSettings === 'function') closeSettings();
         if (saveBtn) saveBtn.classList.remove('saved-success');
         if (saveLbl) saveLbl.innerText = dict['lbl-save-settings'] || 'Save Settings';
         if (toast) toast.style.display = 'none';
-      }, 1400);
+      }, 450);
     }
 
     function onLockToggleChanged(key, isChecked) {

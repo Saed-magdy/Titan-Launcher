@@ -2,13 +2,13 @@ package com.dongfeng.shinecockpit;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,13 +19,13 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Live Windows 11 Fluent card renderer for all 6 Titan Built-in Widgets:
- *   1. "fuel"          (2x2): Range, Fuel %, Liters, Progress bar, Inst/Avg L/100
- *   2. "trip"          (4x2): Trip A/B Distance, Time, Avg, Avg/Max Speed, Cost
- *   3. "health"        (4x2): Coolant temp, Gear, TPMS 4/4 status, Doors
- *   4. "controls"      (4x1): Trunk (0 km/h safe), Sunroof, TPMS, Clean RAM + Free/Total GB
- *   5. "clock_weather" (4x2): Large Clock + Date + Cached Weather Temp / Hi-Lo / Rain %
- *   6. "media"         (4x2): Mini Shine Wave Player (Source, Title, Prev/Play/Next)
+ * Redesigned automotive cockpit card renderer for all 6 Titan Built-in Widgets:
+ *   1. "fuel"          (2x2): Range hero, live fuel % status pill, precision bar, liters & L/100
+ *   2. "trip"          (4x2): Segmented Trip A / B toggle + 4 elevated telemetry pods
+ *   3. "health"        (4x2): Live status badge + 3 icon-topped pods (Coolant, Gear, TPMS)
+ *   4. "controls"      (4x1): RAM pill + 4 tactile icon+label automotive switches
+ *   5. "clock_weather" (4x2): Tabular clock + AM/PM pill + hairline divider + weather pod
+ *   6. "media"         (4x2): Vinyl disc badge, source chip, track title, circular vector controls
  */
 public class TitanBuiltInWidgetView extends FrameLayout {
 
@@ -76,10 +76,13 @@ public class TitanBuiltInWidgetView extends FrameLayout {
     private TextView mMeta2;
     private TextView mMeta3;
     private TextView mMeta4;
+    private TextView mStatusPill;
     private View mFuelBarFill;
     private FrameLayout mFuelBarTrack;
-    private TextView mPlayBtn;
-    private TextView mTripToggle;
+    private ImageView mPlayBtn;
+    private TextView mTripTabA;
+    private TextView mTripTabB;
+    private TextView mClockAmPm;
 
     public TitanBuiltInWidgetView(Context ctx, String type, ActionHost host) {
         this(ctx, type, host, "auto", 100);
@@ -142,17 +145,33 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         return Color.argb(a, Color.red(rgb), Color.green(rgb), Color.blue(rgb));
     }
 
+    private static int tintColor(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
     private int cardBgColor() {
         if (isEffectiveTransparent()) return Color.TRANSPARENT;
-        int base = isEffectiveDark() ? 0x242424 : 0xF7F7F7;
+        int base = isEffectiveDark() ? 0x161B24 : 0xF8FAFC;
         return withAlphaPct(base, mBgAlpha);
     }
 
+    private int cardBorderColor() {
+        if (isEffectiveTransparent()) return 0;
+        int alpha = Math.max(18, Math.round((isEffectiveDark() ? 32 : 28) * (mBgAlpha / 100f)));
+        return isEffectiveDark() ? Color.argb(alpha, 255, 255, 255) : Color.argb(alpha, 15, 23, 42);
+    }
+
     private int subCardBgColor() {
-        if (isEffectiveTransparent()) return Color.TRANSPARENT;
-        int base = isEffectiveDark() ? 0x2B2B2B : 0xFFFFFF;
-        int pct = mBgAlpha <= 35 ? Math.max(8, Math.round(mBgAlpha * 0.7f)) : mBgAlpha;
+        if (isEffectiveTransparent()) return Color.argb(36, 255, 255, 255);
+        int base = isEffectiveDark() ? 0x202734 : 0xFFFFFF;
+        int pct = mBgAlpha <= 35 ? Math.max(12, Math.round(mBgAlpha * 0.75f)) : mBgAlpha;
         return withAlphaPct(base, pct);
+    }
+
+    private int subBorderColor() {
+        if (isEffectiveTransparent()) return Color.argb(38, 255, 255, 255);
+        int alpha = Math.max(16, Math.round((isEffectiveDark() ? 24 : 26) * (mBgAlpha / 100f)));
+        return isEffectiveDark() ? Color.argb(alpha, 255, 255, 255) : Color.argb(alpha, 15, 23, 42);
     }
 
     private int actionBtnBgColor() {
@@ -161,22 +180,26 @@ public class TitanBuiltInWidgetView extends FrameLayout {
     }
 
     private int trackBgColor() {
-        if (isEffectiveTransparent()) return Color.argb(72, 255, 255, 255);
-        int base = isEffectiveDark() ? 0x484848 : 0xD0D0D0;
-        return withAlphaPct(base, Math.max(35, mBgAlpha));
+        if (isEffectiveTransparent()) return Color.argb(66, 255, 255, 255);
+        int base = isEffectiveDark() ? 0x334155 : 0xCBD5E1;
+        return withAlphaPct(base, Math.max(40, mBgAlpha));
     }
 
     private int primaryTextColor() {
-        return (needsTextShadow() || isEffectiveDark()) ? Color.WHITE : 0xFF1A1A1A;
+        return (needsTextShadow() || isEffectiveDark()) ? 0xFFF8FAFC : 0xFF0F172A;
     }
 
     private int dimTextColor() {
-        if (needsTextShadow()) return 0xFFE2E8F0;
-        return isEffectiveDark() ? 0xFFB8C0CC : 0xFF525252;
+        if (needsTextShadow()) return 0xFFDCE5F2;
+        return isEffectiveDark() ? 0xFF9AA8BC : 0xFF526075;
     }
 
     private int accentColor() {
         return FluentTheme.accent(isEffectiveDark() || needsTextShadow());
+    }
+
+    private int accentSoftColor() {
+        return tintColor(accentColor(), isEffectiveDark() || needsTextShadow() ? 42 : 34);
     }
 
     private int accentTextColor() {
@@ -203,19 +226,15 @@ public class TitanBuiltInWidgetView extends FrameLayout {
 
     private void buildUi() {
         Context ctx = getContext();
-        FluentTheme.applyDirection(this);
-        int padH = CockpitLayout.dp(ctx, 16);
-        int padV = CockpitLayout.dp(ctx, 14);
+        int padH = CockpitLayout.dp(ctx, 18);
+        int padV = CockpitLayout.dp(ctx, 15);
 
         mCard = new LinearLayout(ctx);
         mCard.setOrientation(LinearLayout.VERTICAL);
-        FluentTheme.applyDirection(mCard);
-        // Borderless Windows 11 Solid Mica card (respects per-widget Light/Dark/Transparent/Opacity)
         if (isEffectiveTransparent()) {
             mCard.setBackground(null);
         } else {
-            mCard.setBackground(DarkPanel.rounded(ctx, cardBgColor(),
-                    FluentTheme.RADIUS_DIALOG, 0));
+            mCard.setBackground(DarkPanel.rounded(ctx, cardBgColor(), 20, cardBorderColor()));
         }
         mCard.setPadding(padH, padV, padH, padV);
         addView(mCard, new FrameLayout.LayoutParams(
@@ -240,6 +259,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         TextView tv = new TextView(ctx);
         tv.setTextSize(scaledSp(sp));
         tv.setTextColor(color);
+        tv.setIncludeFontPadding(false);
         tv.setTypeface(FluentTheme.typeface(ctx, bold));
         if (Build.VERSION.SDK_INT >= 21) {
             tv.setFontFeatureSettings("tnum");
@@ -252,18 +272,67 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         return tv;
     }
 
+    private ImageView makeBadgeIcon(Context ctx, String iconKey, int sizeDp, int iconColor, int bgColor) {
+        ImageView iv = new ImageView(ctx);
+        iv.setImageDrawable(new CockpitVectorIcon(ctx, iconKey, iconColor, 2.1f));
+        int pad = CockpitLayout.dp(ctx, Math.max(6, sizeDp / 4));
+        iv.setPadding(pad, pad, pad, pad);
+        iv.setBackground(DarkPanel.rounded(ctx, bgColor, Math.max(8, sizeDp / 3), 0));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, sizeDp), CockpitLayout.dp(ctx, sizeDp)));
+        return iv;
+    }
+
+    private LinearLayout buildWidgetHeader(Context ctx, String iconKey, String titleText, View endView) {
+        boolean rtl = FluentTheme.isRtl();
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView badge = makeBadgeIcon(ctx, iconKey, 32, accentColor(), accentSoftColor());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, 32), CockpitLayout.dp(ctx, 32));
+
+        mTitle = makeText(ctx, 17.5f, primaryTextColor(), true);
+        setTextWithFont(mTitle, titleText, true);
+        mTitle.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+
+        int gap = CockpitLayout.dp(ctx, 10);
+        if (rtl) {
+            if (endView != null) {
+                LinearLayout.LayoutParams elp = endView.getLayoutParams() instanceof LinearLayout.LayoutParams
+                        ? (LinearLayout.LayoutParams) endView.getLayoutParams()
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                elp.rightMargin = gap;
+                hdr.addView(endView, elp);
+            }
+            hdr.addView(mTitle, tlp);
+            blp.leftMargin = gap;
+            hdr.addView(badge, blp);
+        } else {
+            blp.rightMargin = gap;
+            hdr.addView(badge, blp);
+            hdr.addView(mTitle, tlp);
+            if (endView != null) {
+                LinearLayout.LayoutParams elp = endView.getLayoutParams() instanceof LinearLayout.LayoutParams
+                        ? (LinearLayout.LayoutParams) endView.getLayoutParams()
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                elp.leftMargin = gap;
+                hdr.addView(endView, elp);
+            }
+        }
+        return hdr;
+    }
+
     private LinearLayout makeSubCard(Context ctx) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        if (isEffectiveTransparent()) {
-            box.setBackground(null);
-        } else {
-            box.setBackground(DarkPanel.rounded(ctx, subCardBgColor(),
-                    FluentTheme.RADIUS_CARD, 0));
-        }
-        int pH = CockpitLayout.dp(ctx, 8);
-        int pV = CockpitLayout.dp(ctx, 8);
+        box.setBackground(DarkPanel.rounded(ctx, subCardBgColor(), 14, subBorderColor()));
+        int pH = CockpitLayout.dp(ctx, 10);
+        int pV = CockpitLayout.dp(ctx, 10);
         box.setPadding(pH, pV, pH, pV);
         return box;
     }
@@ -278,88 +347,120 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         }
     }
 
+    // ---- 1. FUEL & RANGE (2x2) ----
     private void buildFuelUi(Context ctx) {
         boolean ar = FluentTheme.isRtl();
         mCard.setGravity(Gravity.CENTER_VERTICAL);
-        mTitle = makeText(ctx, 18f, dimTextColor(), true);
-        setTextWithFont(mTitle, ar ? "\u26FD الوقود والمدى" : "\u26FD Fuel & Range", true);
-        mCard.addView(mTitle);
 
-        mPrimary = makeText(ctx, 46f, primaryTextColor(), true);
+        // Top Zone: [Start: Header + Range km] | [End: Large Vivid Fuel % directly on card surface]
+        LinearLayout topRow = new LinearLayout(ctx);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout infoCol = new LinearLayout(ctx);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+
+        infoCol.addView(buildWidgetHeader(ctx, CockpitVectorIcon.W_FUEL,
+                ar ? "الوقود والمدى" : "Fuel & Range", null));
+
+        mPrimary = makeText(ctx, 44f, primaryTextColor(), true);
         setTextWithFont(mPrimary, "-- km", true);
+        mPrimary.setGravity(ar ? Gravity.RIGHT : Gravity.LEFT);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.topMargin = CockpitLayout.dp(ctx, 4);
-        mCard.addView(mPrimary, plp);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = CockpitLayout.dp(ctx, 8);
+        infoCol.addView(mPrimary, plp);
 
-        mSecondary = makeText(ctx, 20f, okColor(), true);
-        setTextWithFont(mSecondary, "--%  \u2022  -- L", true);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+        mStatusPill = makeText(ctx, 50f, okColor(), true);
+        mStatusPill.setText("--%");
+        mStatusPill.setGravity(Gravity.CENTER);
+        if (Build.VERSION.SDK_INT >= 21) {
+            mStatusPill.setLetterSpacing(-0.03f);
+        }
+
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = CockpitLayout.dp(ctx, 2);
-        mCard.addView(mSecondary, slp);
+        int gap = CockpitLayout.dp(ctx, 10);
+        if (ar) {
+            pctLp.rightMargin = gap;
+            topRow.addView(mStatusPill, pctLp);
+            topRow.addView(infoCol, ilp);
+        } else {
+            pctLp.leftMargin = gap;
+            topRow.addView(infoCol, ilp);
+            topRow.addView(mStatusPill, pctLp);
+        }
+        mCard.addView(topRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         mFuelBarTrack = new FrameLayout(ctx);
-        mFuelBarTrack.setBackground(DarkPanel.rounded(ctx, trackBgColor(), 6, 0));
+        mFuelBarTrack.setBackground(DarkPanel.rounded(ctx, trackBgColor(), 99, 0));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(ctx, 12));
-        tlp.topMargin = CockpitLayout.dp(ctx, 12);
-        tlp.bottomMargin = CockpitLayout.dp(ctx, 8);
+                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(ctx, 10));
+        tlp.topMargin = CockpitLayout.dp(ctx, 14);
+        tlp.bottomMargin = CockpitLayout.dp(ctx, 12);
         mCard.addView(mFuelBarTrack, tlp);
 
         mFuelBarFill = new View(ctx);
-        mFuelBarFill.setBackground(DarkPanel.rounded(ctx, accentColor(), 6, 0));
+        mFuelBarFill.setBackground(DarkPanel.rounded(ctx, accentColor(), 99, 0));
         mFuelBarTrack.addView(mFuelBarFill, new FrameLayout.LayoutParams(
                 CockpitLayout.dp(ctx, 40), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        mMeta1 = makeText(ctx, 16f, dimTextColor(), false);
-        setTextWithFont(mMeta1, "L/100: --", false);
-        mCard.addView(mMeta1);
+        LinearLayout bottom = new LinearLayout(ctx);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+
+        mSecondary = makeText(ctx, 17f, primaryTextColor(), true);
+        setTextWithFont(mSecondary, "-- L", true);
+
+        mMeta1 = makeText(ctx, 15.5f, dimTextColor(), false);
+        setTextWithFont(mMeta1, "-- L/100", false);
+
+        if (ar) {
+            bottom.addView(mMeta1);
+            bottom.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+            bottom.addView(mSecondary);
+        } else {
+            bottom.addView(mSecondary);
+            bottom.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+            bottom.addView(mMeta1);
+        }
+        mCard.addView(bottom, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    // ---- 2. TRIP COMPUTER (4x2) ----
     private void buildTripUi(Context ctx) {
         boolean ar = FluentTheme.isRtl();
-        LinearLayout hdr = new LinearLayout(ctx);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        FluentTheme.applyDirection(hdr);
+        LinearLayout seg = new LinearLayout(ctx);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setGravity(Gravity.CENTER_VERTICAL);
+        seg.setBackground(DarkPanel.rounded(ctx, subCardBgColor(), 99, subBorderColor()));
+        int sp = CockpitLayout.dp(ctx, 3);
+        seg.setPadding(sp, sp, sp, sp);
 
-        mTitle = makeText(ctx, 20f, primaryTextColor(), true);
-        setTextWithFont(mTitle, ar ? "كمبيوتر الرحلة" : "Trip Computer", true);
-        hdr.addView(mTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mTripTabA = makeTripSegTab(ctx, ar ? "رحلة A" : "Trip A", false);
+        mTripTabB = makeTripSegTab(ctx, ar ? "رحلة B" : "Trip B", true);
+        seg.addView(mTripTabA);
+        seg.addView(mTripTabB);
+        updateTripTabs();
 
-        mTripToggle = makeText(ctx, 16f, accentTextColor(), true);
-        setTextWithFont(mTripToggle, mShowTripB ? "Trip B" : "Trip A", true);
-        mTripToggle.setGravity(Gravity.CENTER);
-        mTripToggle.setShadowLayer(0f, 0f, 0f, 0);
-        mTripToggle.setBackground(DarkPanel.rounded(ctx, accentColor(),
-                FluentTheme.RADIUS_PILL, 0));
-        int hp = CockpitLayout.dp(ctx, 16);
-        int vp = CockpitLayout.dp(ctx, 7);
-        mTripToggle.setPadding(hp, vp, hp, vp);
-        mTripToggle.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mShowTripB = !mShowTripB;
-                setTextWithFont(mTripToggle, mShowTripB ? "Trip B" : "Trip A", true);
-                if (mLastSnap != null) update(mLastSnap);
-            }
-        });
-        hdr.addView(mTripToggle);
-        mCard.addView(hdr);
+        mCard.addView(buildWidgetHeader(ctx, CockpitVectorIcon.W_TRIP,
+                ar ? "كمبيوتر الرحلة" : "Trip Computer", seg));
 
         LinearLayout grid = new LinearLayout(ctx);
         grid.setOrientation(LinearLayout.HORIZONTAL);
-        FluentTheme.applyDirection(grid);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        glp.topMargin = CockpitLayout.dp(ctx, 10);
+        glp.topMargin = CockpitLayout.dp(ctx, 12);
         mCard.addView(grid, glp);
 
-        mMeta1 = addMetricCell(ctx, grid, ar ? "المسافة" : "Dist");
-        mMeta2 = addMetricCell(ctx, grid, ar ? "الوقت" : "Time");
-        mMeta3 = addMetricCell(ctx, grid, ar ? "الاستهلاك" : "Avg");
-        mMeta4 = addMetricCell(ctx, grid, ar ? "السرعة" : "Avg/Max");
+        mMeta1 = addMetricCell(ctx, grid, ar ? "المسافة" : "Dist", null, false);
+        mMeta2 = addMetricCell(ctx, grid, ar ? "الوقت" : "Time", null, false);
+        mMeta3 = addMetricCell(ctx, grid, ar ? "الاستهلاك" : "Avg L/100", null, true);
+        mMeta4 = addMetricCell(ctx, grid, ar ? "السرعة" : "Avg/Max", null, false);
 
         mCard.setOnClickListener(new OnClickListener() {
             @Override
@@ -369,45 +470,91 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         });
     }
 
-    private TextView addMetricCell(Context ctx, LinearLayout row, String caption) {
+    private TextView makeTripSegTab(Context ctx, String label, final boolean isB) {
+        TextView tv = makeText(ctx, 14f, primaryTextColor(), true);
+        setTextWithFont(tv, label, true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setShadowLayer(0f, 0f, 0f, 0);
+        int hp = CockpitLayout.dp(ctx, 13);
+        int vp = CockpitLayout.dp(ctx, 6);
+        tv.setPadding(hp, vp, hp, vp);
+        tv.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mShowTripB != isB) {
+                    mShowTripB = isB;
+                    updateTripTabs();
+                    if (mLastSnap != null) update(mLastSnap);
+                }
+            }
+        });
+        return tv;
+    }
+
+    private void updateTripTabs() {
+        if (mTripTabA == null || mTripTabB == null) return;
+        Context ctx = getContext();
+        mTripTabA.setBackground(!mShowTripB ? DarkPanel.rounded(ctx, accentColor(), 99, 0) : null);
+        mTripTabA.setTextColor(!mShowTripB ? accentTextColor() : dimTextColor());
+        mTripTabB.setBackground(mShowTripB ? DarkPanel.rounded(ctx, accentColor(), 99, 0) : null);
+        mTripTabB.setTextColor(mShowTripB ? accentTextColor() : dimTextColor());
+    }
+
+    private TextView addMetricCell(Context ctx, LinearLayout row, String caption, String iconKey, boolean highlight) {
         LinearLayout cell = makeSubCard(ctx);
-        TextView cap = makeText(ctx, 15f, dimTextColor(), false);
+        if (iconKey != null) {
+            ImageView ico = new ImageView(ctx);
+            ico.setImageDrawable(new CockpitVectorIcon(ctx, iconKey,
+                    highlight ? accentColor() : dimTextColor(), 2.0f));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    CockpitLayout.dp(ctx, 22), CockpitLayout.dp(ctx, 22));
+            ilp.bottomMargin = CockpitLayout.dp(ctx, 5);
+            cell.addView(ico, ilp);
+        }
+        TextView cap = makeText(ctx, 14f, dimTextColor(), false);
         setTextWithFont(cap, caption, false);
         cap.setGravity(Gravity.CENTER);
         cell.addView(cap);
-        TextView val = makeText(ctx, 26f, primaryTextColor(), true);
+
+        TextView val = makeText(ctx, 25f, highlight ? accentColor() : primaryTextColor(), true);
         setTextWithFont(val, "--", true);
         val.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vlp.topMargin = CockpitLayout.dp(ctx, 4);
+        vlp.topMargin = CockpitLayout.dp(ctx, 5);
         cell.addView(val, vlp);
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = CockpitLayout.dp(ctx, 5);
         lp.setMargins(gap, 0, gap, 0);
         row.addView(cell, lp);
         return val;
     }
 
+    // ---- 3. VEHICLE HEALTH & TPMS (4x2) ----
     private void buildHealthUi(Context ctx) {
         boolean ar = FluentTheme.isRtl();
-        mTitle = makeText(ctx, 20f, primaryTextColor(), true);
-        setTextWithFont(mTitle, ar ? "صحة وحالة السيارة" : "Vehicle Health & TPMS", true);
-        mCard.addView(mTitle);
+        mStatusPill = makeText(ctx, 13.5f, okColor(), true);
+        setTextWithFont(mStatusPill, ar ? "سليمة" : "NORMAL", true);
+        mStatusPill.setShadowLayer(0f, 0f, 0f, 0);
+        mStatusPill.setPadding(CockpitLayout.dp(ctx, 12), CockpitLayout.dp(ctx, 5),
+                CockpitLayout.dp(ctx, 12), CockpitLayout.dp(ctx, 5));
+        mStatusPill.setBackground(DarkPanel.rounded(ctx, tintColor(okColor(), 36), 99, 0));
+
+        mCard.addView(buildWidgetHeader(ctx, CockpitVectorIcon.W_HEALTH,
+                ar ? "صحة وحالة السيارة" : "Vehicle Health & TPMS", mStatusPill));
 
         LinearLayout grid = new LinearLayout(ctx);
         grid.setOrientation(LinearLayout.HORIZONTAL);
-        FluentTheme.applyDirection(grid);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        glp.topMargin = CockpitLayout.dp(ctx, 10);
+        glp.topMargin = CockpitLayout.dp(ctx, 12);
         mCard.addView(grid, glp);
 
-        mMeta1 = addMetricCell(ctx, grid, ar ? "المحرك" : "Coolant");
-        mMeta2 = addMetricCell(ctx, grid, ar ? "الفتيس" : "Gear");
-        mMeta3 = addMetricCell(ctx, grid, "TPMS");
-        // "Doors Closed" cell removed per user request; remaining cells keep the bigger content scale.
+        mMeta1 = addMetricCell(ctx, grid, ar ? "حرارة المحرك" : "Coolant", CockpitVectorIcon.COOLANT, false);
+        mMeta2 = addMetricCell(ctx, grid, ar ? "الفتيس" : "Gear", CockpitVectorIcon.GEAR, true);
+        mMeta3 = addMetricCell(ctx, grid, "TPMS", CockpitVectorIcon.TPMS, false);
         mMeta4 = null;
 
         mCard.setOnClickListener(new OnClickListener() {
@@ -418,91 +565,144 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         });
     }
 
+    // ---- 4. QUICK CONTROLS & RAM (4x1) ----
     private void buildControlsUi(Context ctx) {
         boolean ar = FluentTheme.isRtl();
-        LinearLayout hdr = new LinearLayout(ctx);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        FluentTheme.applyDirection(hdr);
-        mTitle = makeText(ctx, 17f, dimTextColor(), true);
-        setTextWithFont(mTitle, ar ? "تحكم سريع" : "Quick Controls", true);
-        hdr.addView(mTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        mSecondary = makeText(ctx, 16f, accentColor(), true);
+        mSecondary = makeText(ctx, 13.5f, accentColor(), true);
         mSecondary.setText("");
-        hdr.addView(mSecondary);
-        mCard.addView(hdr);
+        mSecondary.setShadowLayer(0f, 0f, 0f, 0);
+        mSecondary.setPadding(CockpitLayout.dp(ctx, 10), CockpitLayout.dp(ctx, 4),
+                CockpitLayout.dp(ctx, 10), CockpitLayout.dp(ctx, 4));
+        mSecondary.setBackground(DarkPanel.rounded(ctx, accentSoftColor(), 99, 0));
+
+        mCard.addView(buildWidgetHeader(ctx, CockpitVectorIcon.W_CONTROLS,
+                ar ? "تحكم سريع" : "Quick Controls", mSecondary));
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        FluentTheme.applyDirection(row);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        rlp.topMargin = CockpitLayout.dp(ctx, 8);
+        rlp.topMargin = CockpitLayout.dp(ctx, 10);
         mCard.addView(row, rlp);
 
-        addActionBtn(ctx, row, ar ? "الشنطة" : "Trunk", new OnClickListener() {
+        addActionBtn(ctx, row, CockpitVectorIcon.TRUNK, ar ? "الشنطة" : "Trunk", false, new OnClickListener() {
             @Override public void onClick(View v) { if (mHost != null) mHost.onWidgetOpenTrunk(); }
         });
-        addActionBtn(ctx, row, ar ? "السقف" : "Roof", new OnClickListener() {
+        addActionBtn(ctx, row, CockpitVectorIcon.SUNROOF, ar ? "السقف" : "Roof", false, new OnClickListener() {
             @Override public void onClick(View v) { if (mHost != null) mHost.onWidgetOpenSunroof(); }
         });
-        addActionBtn(ctx, row, "TPMS", new OnClickListener() {
+        addActionBtn(ctx, row, CockpitVectorIcon.TPMS, "TPMS", true, new OnClickListener() {
             @Override public void onClick(View v) { if (mHost != null) mHost.onWidgetOpenTpms(); }
         });
-        addActionBtn(ctx, row, ar ? "تنظيف RAM" : "Clean RAM", new OnClickListener() {
+        addActionBtn(ctx, row, CockpitVectorIcon.RAM, ar ? "تنظيف RAM" : "Clean RAM", false, new OnClickListener() {
             @Override public void onClick(View v) { if (mHost != null) mHost.onWidgetCleanRam(); }
         });
     }
 
-    private void addActionBtn(Context ctx, LinearLayout row, String label, OnClickListener listener) {
-        TextView btn = makeText(ctx, 19f, primaryTextColor(), true);
-        setTextWithFont(btn, label, true);
+    private void addActionBtn(Context ctx, LinearLayout row, String iconKey, String label,
+                              boolean okTint, OnClickListener listener) {
+        LinearLayout btn = new LinearLayout(ctx);
+        btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
-        btn.setBackground(DarkPanel.rounded(ctx, actionBtnBgColor(),
-                FluentTheme.RADIUS_CONTROL, 0));
+        btn.setBackground(FluentTheme.interactiveSurface(
+                ctx, actionBtnBgColor(), 14, subBorderColor()));
+        int pad = CockpitLayout.dp(ctx, 6);
+        btn.setPadding(pad, pad, pad, pad);
+
+        ImageView ico = new ImageView(ctx);
+        ico.setImageDrawable(new CockpitVectorIcon(ctx, iconKey,
+                okTint ? okColor() : accentColor(), 2.0f));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, 24), CockpitLayout.dp(ctx, 24));
+        ilp.bottomMargin = CockpitLayout.dp(ctx, 4);
+        btn.addView(ico, ilp);
+
+        TextView tv = makeText(ctx, 14.5f, primaryTextColor(), true);
+        setTextWithFont(tv, label, true);
+        tv.setGravity(Gravity.CENTER);
+        btn.addView(tv);
+
         btn.setOnClickListener(listener);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = CockpitLayout.dp(ctx, 5);
         lp.setMargins(gap, 0, gap, 0);
         row.addView(btn, lp);
     }
 
+    // ---- 5. CLOCK & WEATHER (4x2) ----
     private void buildClockWeatherUi(Context ctx) {
+        boolean rtl = FluentTheme.isRtl();
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        FluentTheme.applyDirection(row);
         mCard.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout left = new LinearLayout(ctx);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout clockCol = new LinearLayout(ctx);
+        clockCol.setOrientation(LinearLayout.VERTICAL);
+        clockCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout timeLine = new LinearLayout(ctx);
+        timeLine.setOrientation(LinearLayout.HORIZONTAL);
+        timeLine.setGravity(Gravity.BOTTOM | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+
         mPrimary = makeText(ctx, 50f, primaryTextColor(), true);
         setTextWithFont(mPrimary, "12:00", true);
-        left.addView(mPrimary);
-        mSecondary = makeText(ctx, 19f, dimTextColor(), false);
-        mSecondary.setText("");
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = CockpitLayout.dp(ctx, 4);
-        left.addView(mSecondary, slp);
-        row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
 
-        LinearLayout right = makeSubCard(ctx);
+        mClockAmPm = makeText(ctx, 15f, accentColor(), true);
+        mClockAmPm.setText("PM");
+        mClockAmPm.setShadowLayer(0f, 0f, 0f, 0);
+        mClockAmPm.setPadding(CockpitLayout.dp(ctx, 9), CockpitLayout.dp(ctx, 4),
+                CockpitLayout.dp(ctx, 9), CockpitLayout.dp(ctx, 4));
+        mClockAmPm.setBackground(DarkPanel.rounded(ctx, accentSoftColor(), 99, 0));
+        LinearLayout.LayoutParams amlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        amlp.bottomMargin = CockpitLayout.dp(ctx, 8);
+        if (rtl) {
+            amlp.rightMargin = CockpitLayout.dp(ctx, 8);
+            timeLine.addView(mClockAmPm, amlp);
+            timeLine.addView(mPrimary);
+        } else {
+            amlp.leftMargin = CockpitLayout.dp(ctx, 8);
+            timeLine.addView(mPrimary);
+            timeLine.addView(mClockAmPm, amlp);
+        }
+        clockCol.addView(timeLine, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        mSecondary = makeText(ctx, 17f, dimTextColor(), false);
+        mSecondary.setText("");
+        mSecondary.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = CockpitLayout.dp(ctx, 6);
+        clockCol.addView(mSecondary, slp);
+
+        LinearLayout weatherPod = makeSubCard(ctx);
         mMeta1 = makeText(ctx, 34f, primaryTextColor(), true);
-        setTextWithFont(mMeta1, "\u2600 --\u00B0", true);
-        right.addView(mMeta1);
-        mMeta2 = makeText(ctx, 16f, dimTextColor(), false);
+        setTextWithFont(mMeta1, "--\u00B0", true);
+        weatherPod.addView(mMeta1);
+
+        mMeta2 = makeText(ctx, 15f, dimTextColor(), false);
         mMeta2.setText("");
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = CockpitLayout.dp(ctx, 4);
-        right.addView(mMeta2, mlp);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rlp.setMarginStart(CockpitLayout.dp(ctx, 10));
-        row.addView(right, rlp);
+        mlp.topMargin = CockpitLayout.dp(ctx, 5);
+        weatherPod.addView(mMeta2, mlp);
+
+        int gap = CockpitLayout.dp(ctx, 12);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (rtl) {
+            wlp.rightMargin = gap;
+            row.addView(weatherPod, wlp);
+            row.addView(clockCol, clp);
+        } else {
+            wlp.leftMargin = gap;
+            row.addView(clockCol, clp);
+            row.addView(weatherPod, wlp);
+        }
 
         mCard.setOnClickListener(new OnClickListener() {
             @Override
@@ -512,56 +712,83 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         });
     }
 
+    // ---- 6. MINI SHINE WAVE PLAYER (4x2) ----
     private void buildMediaUi(Context ctx) {
+        boolean rtl = FluentTheme.isRtl();
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        FluentTheme.applyDirection(row);
         mCard.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        ImageView disc = makeBadgeIcon(ctx, CockpitVectorIcon.W_MEDIA, 54, accentColor(), accentSoftColor());
+        disc.setBackground(DarkPanel.rounded(ctx, accentSoftColor(), 99, tintColor(accentColor(), 90)));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                CockpitLayout.dp(ctx, 54), CockpitLayout.dp(ctx, 54));
+
         LinearLayout info = new LinearLayout(ctx);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setGravity(Gravity.CENTER_VERTICAL);
-        mSecondary = makeText(ctx, 15f, accentColor(), true);
+        info.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+
+        mSecondary = makeText(ctx, 13f, accentColor(), true);
         setTextWithFont(mSecondary, "SHINE WAVE", true);
-        info.addView(mSecondary);
-        mPrimary = makeText(ctx, 24f, primaryTextColor(), true);
+        mSecondary.setShadowLayer(0f, 0f, 0f, 0);
+        mSecondary.setPadding(CockpitLayout.dp(ctx, 10), CockpitLayout.dp(ctx, 3),
+                CockpitLayout.dp(ctx, 10), CockpitLayout.dp(ctx, 3));
+        mSecondary.setBackground(DarkPanel.rounded(ctx, accentSoftColor(), 99, 0));
+        info.addView(mSecondary, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        mPrimary = makeText(ctx, 21f, primaryTextColor(), true);
         setTextWithFont(mPrimary, "Shine Wave", true);
+        mPrimary.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = CockpitLayout.dp(ctx, 4);
+        tlp.topMargin = CockpitLayout.dp(ctx, 6);
         info.addView(mPrimary, tlp);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        ilp.setMarginEnd(CockpitLayout.dp(ctx, 10));
-        row.addView(info, ilp);
 
         LinearLayout ctrls = new LinearLayout(ctx);
         ctrls.setOrientation(LinearLayout.HORIZONTAL);
         ctrls.setGravity(Gravity.CENTER_VERTICAL);
-        ctrls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
-        TextView prev = makeMediaBtn(ctx, "\u23EE", false, "prev");
-        mPlayBtn = makeMediaBtn(ctx, "\u25B6", true, "play_pause");
-        TextView next = makeMediaBtn(ctx, "\u23ED", false, "next");
+        ImageView prev = makeMediaBtn(ctx, CockpitVectorIcon.PREV, false, "prev");
+        mPlayBtn = makeMediaBtn(ctx, CockpitVectorIcon.PLAY, true, "play_pause");
+        ImageView next = makeMediaBtn(ctx, CockpitVectorIcon.NEXT, false, "next");
         ctrls.addView(prev);
         ctrls.addView(mPlayBtn);
         ctrls.addView(next);
-        row.addView(ctrls);
+
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        int gap = CockpitLayout.dp(ctx, 12);
+        if (rtl) {
+            ilp.leftMargin = gap;
+            ilp.rightMargin = gap;
+            row.addView(ctrls);
+            row.addView(info, ilp);
+            row.addView(disc, dlp);
+        } else {
+            ilp.leftMargin = gap;
+            ilp.rightMargin = gap;
+            row.addView(disc, dlp);
+            row.addView(info, ilp);
+            row.addView(ctrls);
+        }
     }
 
-    private TextView makeMediaBtn(Context ctx, String glyph, boolean primary, final String cmd) {
-        TextView b = makeText(ctx, primary ? 26f : 22f,
-                primary ? accentTextColor() : primaryTextColor(), true);
-        b.setText(glyph);
-        if (primary) b.setShadowLayer(0f, 0f, 0f, 0);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(DarkPanel.rounded(ctx,
+    private ImageView makeMediaBtn(Context ctx, String iconKey, boolean primary, final String cmd) {
+        ImageView b = new ImageView(ctx);
+        b.setImageDrawable(new CockpitVectorIcon(ctx, iconKey,
+                primary ? accentTextColor() : primaryTextColor(), 2.1f));
+        int sz = CockpitLayout.dp(ctx, primary ? 60 : 48);
+        int pad = CockpitLayout.dp(ctx, primary ? 16 : 13);
+        b.setPadding(pad, pad, pad, pad);
+        b.setBackground(FluentTheme.interactiveSurface(
+                ctx,
                 primary ? accentColor() : actionBtnBgColor(),
-                FluentTheme.RADIUS_CONTROL, 0));
-        int sz = CockpitLayout.dp(ctx, primary ? 64 : 56);
+                99,
+                primary ? 0 : subBorderColor()));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = CockpitLayout.dp(ctx, 5);
         lp.setMargins(gap, 0, gap, 0);
         b.setLayoutParams(lp);
         b.setOnClickListener(new OnClickListener() {
@@ -579,18 +806,23 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         boolean ar = FluentTheme.isRtl();
         if ("fuel".equals(mType)) {
             setTextWithFont(mPrimary, s.rangeKm + (ar ? " كم" : " km"), true);
-            if (mSecondary != null) {
-                setTextWithFont(mSecondary, s.fuelPct + "%  \u2022  " + String.format(Locale.US, "%.1f L", s.fuelLiters), true);
-                mSecondary.setTextColor(s.fuelPct <= 15 ? dangerColor()
-                        : (s.fuelPct <= 25 ? warnColor() : okColor()));
+            int fuelCol = s.fuelPct <= 15 ? dangerColor()
+                    : (s.fuelPct <= 25 ? warnColor() : okColor());
+            if (mStatusPill != null) {
+                mStatusPill.setText(s.fuelPct + "%");
+                mStatusPill.setTextColor(fuelCol);
+                mStatusPill.setBackground(null);
             }
+            setTextWithFont(mSecondary, String.format(Locale.US, "%.1f L", s.fuelLiters), true);
             setTextWithFont(mMeta1, String.format(Locale.US, "%.1f / %.1f L/100", s.instFuel, s.avgFuel), false);
             if (mFuelBarFill != null && mFuelBarTrack != null) {
+                mFuelBarFill.setBackground(DarkPanel.rounded(getContext(),
+                        s.fuelPct <= 15 ? dangerColor() : accentColor(), 99, 0));
                 int trackW = mFuelBarTrack.getWidth();
                 if (trackW > 0) {
-                    int pct = Math.max(4, Math.min(100, s.fuelPct));
+                    int pct = Math.max(5, Math.min(100, s.fuelPct));
                     ViewGroup.LayoutParams lp = mFuelBarFill.getLayoutParams();
-                    lp.width = Math.max(CockpitLayout.dp(getContext(), 8), (trackW * pct) / 100);
+                    lp.width = Math.max(CockpitLayout.dp(getContext(), 10), (trackW * pct) / 100);
                     mFuelBarFill.setLayoutParams(lp);
                 }
             }
@@ -618,23 +850,37 @@ public class TitanBuiltInWidgetView extends FrameLayout {
                 setTextWithFont(mMeta3, s.tpmsWarn ? (ar ? "تحذير!" : "WARN!") : (ar ? "سليمة" : "OK 4/4"), true);
                 mMeta3.setTextColor(s.tpmsWarn ? dangerColor() : okColor());
             }
-            if (mMeta4 != null) {
-                setTextWithFont(mMeta4, s.anyDoorOpen ? (ar ? "مفتوح" : "Open") : (ar ? "مغلقة" : "Closed"), true);
-                mMeta4.setTextColor(s.anyDoorOpen ? warnColor() : primaryTextColor());
+            if (mStatusPill != null) {
+                int stCol = s.tpmsWarn ? dangerColor() : okColor();
+                setTextWithFont(mStatusPill, s.tpmsWarn ? (ar ? "تنبيه" : "ALERT") : (ar ? "سليمة" : "NORMAL"), true);
+                mStatusPill.setTextColor(stCol);
+                mStatusPill.setBackground(DarkPanel.rounded(getContext(), tintColor(stCol, 38), 99, 0));
             }
         } else if ("controls".equals(mType)) {
-            setTextWithFont(mSecondary, s.ramSummary == null ? "" : s.ramSummary, true);
+            String ram = s.ramSummary == null ? "" : s.ramSummary;
+            if (mSecondary != null) {
+                setTextWithFont(mSecondary, ram, true);
+                mSecondary.setVisibility(ram.isEmpty() ? View.GONE : View.VISIBLE);
+            }
         } else if ("clock_weather".equals(mType)) {
             Locale loc = ar ? new Locale("ar") : Locale.ENGLISH;
             Date now = new Date();
-            setTextWithFont(mPrimary, new SimpleDateFormat("hh:mm a", Locale.US).format(now), true);
+            setTextWithFont(mPrimary, new SimpleDateFormat("hh:mm", Locale.US).format(now), true);
+            if (mClockAmPm != null) {
+                String ampm = new SimpleDateFormat("a", Locale.US).format(now);
+                setTextWithFont(mClockAmPm, ar ? ("AM".equals(ampm) ? "ص" : "م") : ampm, true);
+            }
             setTextWithFont(mSecondary, new SimpleDateFormat("EEE, d MMM", loc).format(now), false);
             setTextWithFont(mMeta1, (s.weatherIcon == null ? "\u2600" : s.weatherIcon) + " " + s.weatherTemp, true);
             setTextWithFont(mMeta2, s.weatherHiLo + (s.weatherRain != null && !s.weatherRain.isEmpty() ? " \u2022 " + s.weatherRain : ""), false);
         } else if ("media".equals(mType)) {
             setTextWithFont(mSecondary, s.mediaSource == null ? "SHINE WAVE" : s.mediaSource, true);
             setTextWithFont(mPrimary, s.mediaTitle == null ? "Shine Wave" : s.mediaTitle, true);
-            if (mPlayBtn != null) mPlayBtn.setText(s.mediaPlaying ? "\u23F8" : "\u25B6");
+            if (mPlayBtn != null) {
+                mPlayBtn.setImageDrawable(new CockpitVectorIcon(getContext(),
+                        s.mediaPlaying ? CockpitVectorIcon.PAUSE : CockpitVectorIcon.PLAY,
+                        accentTextColor(), 2.1f));
+            }
         }
     }
 }

@@ -924,3 +924,317 @@ body.sw-studio-open #swcard {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* ==========================================================================
+   SHINEWAVE MEDIA CARD — COCKPIT THEMES & ACCENT COLOR SUPPORT
+   ========================================================================== */
+
+/* --- 0. CLASSIC THEME: Accent Color Support --- */
+html[data-cockpit-theme="classic"] #swcard .swcard-chip {
+  background: var(--c-accent-soft, rgba(147, 197, 253, 0.16));
+}
+html[data-cockpit-theme="classic"] #swcard .swcard-chip svg {
+  fill: var(--c-accent, #bae6fd);
+  filter: drop-shadow(0 0 5px var(--c-accent-glow, rgba(186, 230, 253, 0.45)));
+}
+html[data-cockpit-theme="classic"] #swcard .swcard-brand {
+  color: var(--c-accent, #bae6fd);
+  text-shadow: 0 0 10px var(--c-accent-glow, rgba(186, 230, 253, 0.35));
+}
+html[data-cockpit-theme="classic"] #swcard .swcard-disc-center {
+  background: var(--c-accent, #93c5fd);
+  box-shadow: 0 0 10px var(--c-accent-glow, rgba(186, 230, 253, 0.55));
+}
+html[data-cockpit-theme="classic"] #swcard .swcard-disc-center svg {
+  fill: var(--c-accent-text, #0f172a);
+}
+html[data-cockpit-theme="classic"] #swcard .swcard-btn.main {
+  background: var(--c-accent, #a7f3d0);
+  color: var(--c-accent-text, #06212c);
+  box-shadow: 0 0 18px var(--c-accent-glow, rgba(167, 243, 208, 0.42)), 0 6px 18px rgba(0, 0, 0, .45);
+}
+
+/* --- 1. OBSIDIAN PRECISION --- */
+html[data-cockpit-theme="obsidian"] #swcard {
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(21, 27, 38, 0.92) 0%, rgba(13, 17, 25, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-top-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-chip {
+  border-radius: 8px;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-chip svg {
+  fill: var(--c-accent);
+  filter: none;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-brand {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  color: #E2E8F0;
+  text-shadow: none;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-title {
+  font-size: 21px;
+  font-weight: 700;
+  color: #F3F5F8;
+  text-shadow: none;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-time-display {
+  font-size: 18px;
+  font-weight: 600;
+  color: #CBD5E1;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-disc {
+  background: repeating-radial-gradient(circle at center, #181E29 0px, #181E29 2px, #0D1118 3px, #0D1118 5px);
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(0, 0, 0, 0.8);
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-disc-center {
+  background: var(--c-accent);
+  box-shadow: 0 0 12px var(--c-accent-glow);
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-disc-center svg {
+  fill: var(--c-accent-text);
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-mode-btn {
+  height: 34px;
+  min-width: 44px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: rgba(255, 255, 255, 0.03);
+  color: #6B778C;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-mode-btn.shuffle-active,
+html[data-cockpit-theme="obsidian"] #swcard .swcard-mode-btn.repeat-all,
+html[data-cockpit-theme="obsidian"] #swcard .swcard-mode-btn.repeat-one {
+  background: var(--c-accent-soft);
+  border-color: var(--c-accent-border) !important;
+  color: var(--c-accent);
+  box-shadow: none;
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-top-color: rgba(255, 255, 255, 0.15) !important;
+  background: linear-gradient(180deg, #1E2533 0%, #141923 100%);
+  color: #E2E8F0;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+}
+html[data-cockpit-theme="obsidian"] #swcard .swcard-btn.main {
+  width: 62px;
+  height: 62px;
+  border-radius: 16px;
+  border: 1px solid var(--c-accent-border) !important;
+  background: var(--c-accent);
+  color: var(--c-accent-text);
+  box-shadow: 0 8px 20px var(--c-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* --- 2. NORDIC MATTE --- */
+html[data-cockpit-theme="nordic"] #swcard {
+  border-radius: 14px;
+  background: rgba(30, 34, 41, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-chip {
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-chip svg {
+  fill: var(--c-accent);
+  filter: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-brand {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  color: #F4F5F7;
+  text-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-title {
+  font-size: 21px;
+  font-weight: 700;
+  color: #F4F5F7;
+  text-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-time-display {
+  font-size: 18px;
+  font-weight: 600;
+  color: #CBD5E1;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-disc {
+  border-radius: 12px;
+  background: #252A33;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-disc-center {
+  background: var(--c-accent);
+  box-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-disc-center svg {
+  fill: var(--c-accent-text);
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-mode-btn {
+  height: 32px;
+  min-width: 42px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: transparent;
+  color: #7D8593;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-mode-btn.shuffle-active,
+html[data-cockpit-theme="nordic"] #swcard .swcard-mode-btn.repeat-all,
+html[data-cockpit-theme="nordic"] #swcard .swcard-mode-btn.repeat-one {
+  background: var(--c-accent-soft);
+  border-color: var(--c-accent) !important;
+  color: var(--c-accent);
+  box-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: #252A33;
+  color: #F4F5F7;
+  box-shadow: none;
+}
+html[data-cockpit-theme="nordic"] #swcard .swcard-btn.main {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: none !important;
+  background: #F4F5F7;
+  color: #14171C;
+  box-shadow: 0 0 0 2px var(--c-accent);
+}
+
+/* --- 3. SAPPHIRE GLASS --- */
+html[data-cockpit-theme="sapphire"] #swcard {
+  border-radius: 28px;
+  background: linear-gradient(155deg, rgba(18, 38, 72, 0.78) 0%, rgba(7, 16, 34, 0.90) 100%);
+  border: 1px solid rgba(148, 197, 255, 0.22) !important;
+  border-top-color: rgba(219, 234, 254, 0.36) !important;
+  box-shadow: 0 20px 42px rgba(2, 6, 18, 0.72), 0 0 26px var(--c-accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-chip {
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: var(--c-accent-soft);
+  border: 1px solid var(--c-accent-border) !important;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-chip svg {
+  fill: var(--c-accent);
+  filter: none;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-brand {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  color: var(--c-accent);
+  text-shadow: none;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-title {
+  font-size: 21px;
+  font-weight: 700;
+  color: #F8FAFC;
+  text-shadow: none;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-time-display {
+  font-size: 18px;
+  font-weight: 600;
+  color: #DCEAFB;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-disc {
+  background: radial-gradient(circle at 32% 32%, #1E3A68 0%, #0C1C3A 62%, #060F21 100%);
+  border: 1.5px solid rgba(186, 230, 253, 0.28) !important;
+  box-shadow: 0 8px 22px rgba(2, 8, 22, 0.7), 0 0 16px var(--c-accent-soft);
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-disc-center {
+  background: var(--c-accent);
+  box-shadow: 0 0 14px var(--c-accent-glow);
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-disc-center svg {
+  fill: var(--c-accent-text);
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-mode-btn {
+  height: 36px;
+  min-width: 46px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 197, 255, 0.18) !important;
+  background: rgba(255, 255, 255, 0.04);
+  color: #8DA9CB;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-mode-btn.shuffle-active,
+html[data-cockpit-theme="sapphire"] #swcard .swcard-mode-btn.repeat-all,
+html[data-cockpit-theme="sapphire"] #swcard .swcard-mode-btn.repeat-one {
+  background: var(--c-accent-soft);
+  border-color: var(--c-accent-border) !important;
+  color: var(--c-accent);
+  box-shadow: none;
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 197, 255, 0.22) !important;
+  background: linear-gradient(180deg, rgba(30, 58, 102, 0.65) 0%, rgba(12, 26, 52, 0.80) 100%);
+  color: #E2EEFC;
+  box-shadow: 0 6px 16px rgba(2, 8, 22, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+html[data-cockpit-theme="sapphire"] #swcard .swcard-btn.main {
+  width: 64px;
+  height: 64px;
+  border: 1px solid rgba(255, 255, 255, 0.48) !important;
+  background: var(--c-accent);
+  color: var(--c-accent-text);
+  box-shadow: 0 10px 24px var(--c-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* --- DAYLIGHT / LIGHT 3D BACKDROP ADAPTATION FOR SHINEWAVE CARD --- */
+html.bg-3d-light[data-cockpit-theme="obsidian"] #swcard,
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard,
+html.bg-3d-light[data-cockpit-theme="sapphire"] #swcard {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12) !important;
+}
+html.bg-3d-light[data-cockpit-theme="obsidian"] #swcard .swcard-title,
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard .swcard-title,
+html.bg-3d-light[data-cockpit-theme="sapphire"] #swcard .swcard-title,
+html.bg-3d-light[data-cockpit-theme="obsidian"] #swcard .swcard-brand,
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard .swcard-brand {
+  color: #0F172A !important;
+}
+html.bg-3d-light[data-cockpit-theme="obsidian"] #swcard .swcard-time-display,
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard .swcard-time-display,
+html.bg-3d-light[data-cockpit-theme="sapphire"] #swcard .swcard-time-display {
+  color: #475569 !important;
+}
+html.bg-3d-light[data-cockpit-theme="obsidian"] #swcard .swcard-btn:not(.main),
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard .swcard-btn:not(.main),
+html.bg-3d-light[data-cockpit-theme="sapphire"] #swcard .swcard-btn:not(.main) {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0F172A !important;
+  box-shadow: none !important;
+}
+html.bg-3d-light[data-cockpit-theme="nordic"] #swcard .swcard-btn.main {
+  background: #0F172A !important;
+  color: #FFFFFF !important;
+}

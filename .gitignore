@@ -23,3 +23,5 @@ desktop.ini
 
 # Private build settings for one PC (copy build.local.example.ps1 to create it)
 build.local.ps1
+Screenshots/
+.oil-ui/
