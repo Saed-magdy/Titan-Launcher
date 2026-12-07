@@ -1209,6 +1209,14 @@
     #tpms-badge:active, #tpms-badge.instant-active {
       transform: scale(0.92) !important;
     }
+    /* All-windows button while the car is moving: a ring builds up over
+       0.6 s to show the press must be held to open the windows. */
+    #btn-win-toggle.hold-arming {
+      background: rgba(147, 197, 253, 0.20) !important;
+      color: #bae6fd !important;
+      box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.85), 0 0 16px rgba(147, 197, 253, 0.45) !important;
+      transition: box-shadow 0.6s linear, background 0.6s linear !important;
+    }
     .under-car-btn.pulse-active,
     .side-ctrl-btn.pulse-active {
       background: rgba(147, 197, 253, 0.26) !important;

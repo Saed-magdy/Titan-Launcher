@@ -463,6 +463,20 @@
       } else {
         const anyOpen = ['fl', 'fr', 'rl', 'rr'].some(k => windowOffsets[k] < -20);
         const newState = !anyOpen;
+        if (newState && windowsHoldRequired()) {
+          // Car is moving: opening all four windows needs a press-and-hold.
+          const heldMs = winPressStartedAt ? (Date.now() - winPressStartedAt) : 0;
+          winPressStartedAt = 0;
+          if (heldMs < WIN_HOLD_MS) {
+            const msg = state.lang === 'ar'
+              ? 'السيارة تتحرك: اضغط مطولاً لفتح كل النوافذ'
+              : (state.lang === 'ru'
+                ? 'Машина едет: удерживайте кнопку, чтобы открыть все окна'
+                : 'Car is moving: press and hold to open all windows');
+            showLauncherToast(msg, 2400);
+            return;
+          }
+        }
         ['fl', 'fr', 'rl', 'rr'].forEach((key) => {
           targetWindowOffsets[key] = newState ? -330 : 0;
           windowLastDirection[key] = newState ? 'down' : 'up';
@@ -473,6 +487,32 @@
       idleRenderCountdown = 120;
       requestRender();
     }
+
+    // While the car is moving (above walking speed), opening all four
+    // windows needs a press-and-hold of WIN_HOLD_MS, so a brushed or
+    // accidental tap cannot open them at speed. Closing and stopping stay
+    // one tap. The press start is recorded here; toggleAllWindows() runs
+    // when the finger is lifted and checks how long it was held.
+    const WIN_HOLD_MS = 600;
+    const WIN_HOLD_MIN_SPEED_KMH = 5;
+    let winPressStartedAt = 0;
+    function windowsHoldRequired() {
+      return Number((state.telemetry && state.telemetry.speed) || 0) > WIN_HOLD_MIN_SPEED_KMH;
+    }
+    (function initWindowsHold() {
+      const btn = document.getElementById('btn-win-toggle');
+      if (!btn) return;
+      const start = () => {
+        winPressStartedAt = Date.now();
+        const anyOpen = ['fl', 'fr', 'rl', 'rr'].some(k => windowOffsets[k] < -20);
+        if (windowsHoldRequired() && !anyOpen) btn.classList.add('hold-arming');
+      };
+      const end = () => btn.classList.remove('hold-arming');
+      btn.addEventListener('touchstart', start, { passive: true });
+      btn.addEventListener('pointerdown', start, { passive: true });
+      ['touchend', 'touchcancel', 'pointerup', 'pointercancel', 'pointerleave'].forEach(ev =>
+        btn.addEventListener(ev, end, { passive: true }));
+    })();
 
     function updateAllWindowsButtonState() {
       // Buttons do not retain permanent active glow per user specification
