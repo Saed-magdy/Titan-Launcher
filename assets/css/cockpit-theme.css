@@ -5895,3 +5895,27 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     #weather-forecast-modal .weather-day-row {
       padding: 8px 14px !important;
     }
+
+/* ---- Larger touch areas in Settings (easier to hit while driving) ----
+   The switches and colour dots look the same; only the invisible area
+   that reacts to a finger grows. */
+#settings-modal .switch::after,
+.switch::after {
+  content: '';
+  position: absolute;
+  inset: -14px -12px;   /* 44x24 switch -> about 68x52 touch area */
+}
+#settings-modal .accent-swatches-row .accent-swatch,
+.accent-swatches-row .accent-swatch,
+#settings-modal .bg-tints-row .bg-tint-dot,
+.bg-tints-row .bg-tint-dot {
+  position: relative !important;
+}
+#settings-modal .accent-swatches-row .accent-swatch::after,
+.accent-swatches-row .accent-swatch::after,
+#settings-modal .bg-tints-row .bg-tint-dot::after,
+.bg-tints-row .bg-tint-dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px -6px;     /* 34 px dot -> fills the gap to its neighbours (46x44) */
+}
