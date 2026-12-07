@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * COCKPIT CORE — Shared State, Viewport Scaling & Localization (Phase 1)
  * ============================================================================
@@ -305,6 +305,12 @@ const I18N = {
     'tab-lbl-alerts': 'التنبيهات والقيادة',
     'tab-lbl-system': 'النظام والأداء',
     'tab-lbl-support': 'التحديثات والدعم',
+    'lbl-cockpit-theme': 'ثيم الشاشة الرئيسية',
+    'desc-cockpit-theme': 'الشكل العام للعدادات والبطاقات والأزرار والأيقونات (يدعم لون التمييز)',
+    'cockpit-theme-classic': 'كلاسيك',
+    'cockpit-theme-obsidian': 'أوبسيديان',
+    'cockpit-theme-nordic': 'نورديك',
+    'cockpit-theme-sapphire': 'ياقوتي',
     'lbl-ui-theme': 'وضع القوائم والنوافذ',
     'desc-ui-theme': 'فاتح أو داكن أو تلقائي مع أنوار السيارة',
     'theme-mode-light': 'فاتح',
@@ -484,6 +490,12 @@ const I18N = {
     'tab-lbl-alerts': 'Safety & Alerts',
     'tab-lbl-system': 'System & RAM',
     'tab-lbl-support': 'Updates & Backup',
+    'lbl-cockpit-theme': 'Cockpit Theme',
+    'desc-cockpit-theme': 'Overall visual style for gauges, cards, buttons and icons',
+    'cockpit-theme-classic': 'Classic',
+    'cockpit-theme-obsidian': 'Obsidian',
+    'cockpit-theme-nordic': 'Nordic',
+    'cockpit-theme-sapphire': 'Sapphire',
     'lbl-ui-theme': 'Menu & Popup Theme',
     'desc-ui-theme': 'Light, Dark, or Auto synced with car headlights',
     'theme-mode-light': 'Light',
@@ -663,6 +675,12 @@ const I18N = {
     'tab-lbl-alerts': 'Оповещения',
     'tab-lbl-system': 'Система и ОЗУ',
     'tab-lbl-support': 'Обновления',
+    'lbl-cockpit-theme': 'Тема главного экрана',
+    'desc-cockpit-theme': 'Общий стиль приборов, карточек, кнопок и иконок',
+    'cockpit-theme-classic': 'Классика',
+    'cockpit-theme-obsidian': 'Обсидиан',
+    'cockpit-theme-nordic': 'Нордик',
+    'cockpit-theme-sapphire': 'Сапфир',
     'lbl-ui-theme': 'Тема меню и окон',
     'desc-ui-theme': 'Светлая, тёмная или авто с фарами авто',
     'theme-mode-light': 'Светлая',

@@ -510,9 +510,15 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             Toast.makeText(this, FluentTheme.t("layout_locked"), Toast.LENGTH_SHORT).show();
             return;
         }
+        final Runnable reopenMenu = new Runnable() {
+            @Override
+            public void run() {
+                showAddMenu();
+            }
+        };
         AddMenuDialog.show(this, new AddMenuDialog.Listener() {
             @Override public void onAddTitanWidget() {
-                TitanWidgetPickerDialog.show(MainActivity.this, new TitanWidgetPickerDialog.Listener() {
+                TitanWidgetPickerDialog.show(MainActivity.this, reopenMenu, new TitanWidgetPickerDialog.Listener() {
                     @Override public void onPicked(String widgetType, int colSpan, int rowSpan) {
                         if (mWidgetMgr != null) {
                             if (mTelemetry != null) mTitanSnapshot.tripJson = mTelemetry.getTripJson();
@@ -525,6 +531,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
             @Override public void onAddWidget() {
                 WidgetPickerDialog.show(MainActivity.this,
                         android.appwidget.AppWidgetManager.getInstance(getApplicationContext()),
+                        reopenMenu,
                         new WidgetPickerDialog.Listener() {
                             @Override public void onPicked(String provider) {
                                 if (mWidgetMgr != null && provider != null && !provider.isEmpty()) {
@@ -534,7 +541,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                         });
             }
             @Override public void onAddApp() {
-                AppPickerDialog.show(MainActivity.this, true, null, new AppPickerDialog.Listener() {
+                AppPickerDialog.show(MainActivity.this, true,
+                        "choose_apps", "add_selected", null, reopenMenu,
+                        new AppPickerDialog.Listener() {
                     @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> entries) {
                         if (mWidgetMgr == null || entries == null) return;
                         for (int i = 0; i < entries.size(); i++) {
@@ -545,7 +554,9 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 });
             }
             @Override public void onNewFolder() {
-                AppPickerDialog.show(MainActivity.this, true, null, new AppPickerDialog.Listener() {
+                AppPickerDialog.show(MainActivity.this, true,
+                        "choose_folder_apps", "create_folder", null, reopenMenu,
+                        new AppPickerDialog.Listener() {
                     @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> entries) {
                         if (mWidgetMgr == null || entries == null || entries.isEmpty()) return;
                         mWidgetMgr.createFolder(FluentTheme.t("folder"), entries);
