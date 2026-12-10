@@ -41,6 +41,11 @@
 #### 7. الاستقرار والأداء
 - إصلاحات شاملة لاستقرار الواجهة والتنبيهات والتفاعل باللمس، وتجربة أكثر سلاسة في الاستخدام اليومي.
 
+#### 8. التحكم الذكي في كاميرا 360° وأقفال السيارة
+- قسم جديد كليًا للتحكم الذكي في كاميرا 360 درجة: فتح الكاميرا تلقائيًا عند انخفاض السرعة دون الحد المضبوط (5 كم/ساعة افتراضيًا)، وإغلاقها عند تجاوز الحد الأعلى (15 كم/ساعة افتراضيًا)، مع إمكانية ضبط الحدين من الإعدادات.
+- استمرار تشغيل الوسائط أثناء الرجوع للخلف دون انقطاع، وتبديل كاميرا 360 درجة من زر عجلة القيادة بضغطة واحدة أثناء القيادة بسرعات منخفضة.
+- قسم مستقل للتحكم الذكي في أقفال السيارة: قفل الأبواب تلقائيًا أثناء القيادة فوق 10 كم/ساعة، والقفل عند الابتعاد عن السيارة، والفتح التلقائي عند إطفاء المحرك — مع مزامنة لحظية لحالة المفاتيح لما تقرأه السيارة فعليًا.
+
 ---
 
 ### English
@@ -81,6 +86,11 @@
 
 #### 7. Stability & Performance
 - Broad stability fixes across the interface, alerts, and touch interaction for a smoother everyday experience.
+
+#### 8. Smart 360° Camera & Smart Lock Control
+- A brand-new Smart 360° section: the camera opens automatically below a configurable speed (5 km/h by default) and closes above a second configurable speed (15 km/h by default), with both thresholds adjustable in Settings.
+- Media keeps playing while reversing, and the 360° camera can be toggled from the steering-wheel button with a single press at low speeds.
+- A dedicated Smart Lock section: doors lock automatically while driving above 10 km/h, lock when the driver walks away, and unlock automatically when the engine is switched off — with switch states mirroring the car's actual readback in real time.
 
 ---
 
