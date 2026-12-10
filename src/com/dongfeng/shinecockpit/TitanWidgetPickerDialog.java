@@ -18,12 +18,12 @@ public final class TitanWidgetPickerDialog {
     }
 
     private static final String[][] WIDGETS = {
-            { "fuel",          "\u26FD", "w_fuel",     "10", "8" },
-            { "trip",          "\u23F1", "w_trip",     "20", "8" },
-            { "health",        "\u2699", "w_health",   "20", "8" },
-            { "controls",      "\u26A1", "w_controls", "20", "4" },
-            { "clock_weather", "\u2600", "w_clock",    "20", "8" },
-            { "media",         "\u266B", "w_media",    "20", "8" }
+            { "fuel",          "\u26FD", "w_fuel",     "30", "24" },
+            { "trip",          "\u23F1", "w_trip",     "60", "24" },
+            { "health",        "\u2699", "w_health",   "60", "24" },
+            { "controls",      "\u26A1", "w_controls", "60", "12" },
+            { "clock_weather", "\u2600", "w_clock",    "60", "24" },
+            { "media",         "\u266B", "w_media",    "60", "24" }
     };
 
     private TitanWidgetPickerDialog() {

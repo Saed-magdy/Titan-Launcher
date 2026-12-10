@@ -67,6 +67,14 @@ public class TitanBuiltInWidgetView extends FrameLayout {
     private int mBgAlpha = 100;
     private LiveSnapshot mLastSnap;
     private float mContentScale = 1f;
+    // Size-adaptive fit: content is designed at the type's default span size;
+    // when the actual bounds are smaller/larger, all text (and card padding)
+    // scales by mFitScale so the card shrinks gracefully instead of clipping.
+    private int mDesignW = 0;
+    private int mDesignH = 0;
+    private float mFitScale = 1f;
+    private float mBuiltFit = 1f;
+    private boolean mFitRebuildPosted = false;
 
     private LinearLayout mCard;
     private TextView mTitle;
@@ -98,6 +106,14 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         return mType;
     }
 
+    public String getBgMode() {
+        return mBgMode;
+    }
+
+    public int getBgAlpha() {
+        return mBgAlpha;
+    }
+
     public void applyStyle(String bgMode, int bgAlpha, LiveSnapshot snap) {
         mBgMode = GridItem.normBgMode(bgMode);
         mBgAlpha = GridItem.clampAlpha(bgAlpha);
@@ -118,8 +134,28 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         rebuildThemeAndData(mLastSnap);
     }
 
+    /** Reference (design) pixel size at the type's default span, for fit scaling. */
+    public void setDesignSize(int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        mDesignW = w;
+        mDesignH = h;
+        if (getWidth() > 0 && getHeight() > 0) {
+            mFitScale = computeFit(getWidth(), getHeight());
+        }
+    }
+
+    private float computeFit(int w, int h) {
+        if (mDesignW <= 0 || mDesignH <= 0 || w <= 0 || h <= 0) return 1f;
+        float f = Math.min(w / (float) mDesignW, h / (float) mDesignH);
+        return Math.max(0.5f, Math.min(1.6f, f));
+    }
+
     private float scaledSp(float sp) {
-        return sp * mContentScale;
+        return Math.max(6f, sp * mContentScale * mFitScale);
+    }
+
+    private int scaledDp(Context ctx, float dpValue) {
+        return CockpitLayout.dp(ctx, dpValue * mFitScale);
     }
 
     private boolean isEffectiveTransparent() {
@@ -204,8 +240,8 @@ public class TitanBuiltInWidgetView extends FrameLayout {
     private void buildUi() {
         Context ctx = getContext();
         FluentTheme.applyDirection(this);
-        int padH = CockpitLayout.dp(ctx, 16);
-        int padV = CockpitLayout.dp(ctx, 14);
+        int padH = scaledDp(ctx, 16);
+        int padV = scaledDp(ctx, 14);
 
         mCard = new LinearLayout(ctx);
         mCard.setOrientation(LinearLayout.VERTICAL);
@@ -262,8 +298,8 @@ public class TitanBuiltInWidgetView extends FrameLayout {
             box.setBackground(DarkPanel.rounded(ctx, subCardBgColor(),
                     FluentTheme.RADIUS_CARD, 0));
         }
-        int pH = CockpitLayout.dp(ctx, 8);
-        int pV = CockpitLayout.dp(ctx, 8);
+        int pH = scaledDp(ctx, 8);
+        int pV = scaledDp(ctx, 8);
         box.setPadding(pH, pV, pH, pV);
         return box;
     }
@@ -271,6 +307,20 @@ public class TitanBuiltInWidgetView extends FrameLayout {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if (mDesignW > 0 && mDesignH > 0) {
+            mFitScale = computeFit(w, h);
+            if (Math.abs(mFitScale - mBuiltFit) >= 0.07f && !mFitRebuildPosted) {
+                mFitRebuildPosted = true;
+                postDelayed(new Runnable() {
+                    @Override public void run() {
+                        mFitRebuildPosted = false;
+                        mBuiltFit = mFitScale;
+                        rebuildThemeAndData(mLastSnap);
+                    }
+                }, 160L);
+                return;
+            }
+        }
         if (mLastSnap != null) {
             post(new Runnable() {
                 @Override public void run() { update(mLastSnap); }
@@ -289,28 +339,28 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         setTextWithFont(mPrimary, "-- km", true);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.topMargin = CockpitLayout.dp(ctx, 4);
+        plp.topMargin = scaledDp(ctx, 4);
         mCard.addView(mPrimary, plp);
 
         mSecondary = makeText(ctx, 20f, okColor(), true);
         setTextWithFont(mSecondary, "--%  \u2022  -- L", true);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = CockpitLayout.dp(ctx, 2);
+        slp.topMargin = scaledDp(ctx, 2);
         mCard.addView(mSecondary, slp);
 
         mFuelBarTrack = new FrameLayout(ctx);
         mFuelBarTrack.setBackground(DarkPanel.rounded(ctx, trackBgColor(), 6, 0));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(ctx, 12));
-        tlp.topMargin = CockpitLayout.dp(ctx, 12);
-        tlp.bottomMargin = CockpitLayout.dp(ctx, 8);
+                ViewGroup.LayoutParams.MATCH_PARENT, scaledDp(ctx, 12));
+        tlp.topMargin = scaledDp(ctx, 12);
+        tlp.bottomMargin = scaledDp(ctx, 8);
         mCard.addView(mFuelBarTrack, tlp);
 
         mFuelBarFill = new View(ctx);
         mFuelBarFill.setBackground(DarkPanel.rounded(ctx, accentColor(), 6, 0));
         mFuelBarTrack.addView(mFuelBarFill, new FrameLayout.LayoutParams(
-                CockpitLayout.dp(ctx, 40), ViewGroup.LayoutParams.MATCH_PARENT));
+                scaledDp(ctx, 40), ViewGroup.LayoutParams.MATCH_PARENT));
 
         mMeta1 = makeText(ctx, 16f, dimTextColor(), false);
         setTextWithFont(mMeta1, "L/100: --", false);
@@ -334,8 +384,8 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         mTripToggle.setShadowLayer(0f, 0f, 0f, 0);
         mTripToggle.setBackground(DarkPanel.rounded(ctx, accentColor(),
                 FluentTheme.RADIUS_PILL, 0));
-        int hp = CockpitLayout.dp(ctx, 16);
-        int vp = CockpitLayout.dp(ctx, 7);
+        int hp = scaledDp(ctx, 16);
+        int vp = scaledDp(ctx, 7);
         mTripToggle.setPadding(hp, vp, hp, vp);
         mTripToggle.setOnClickListener(new OnClickListener() {
             @Override
@@ -353,7 +403,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         FluentTheme.applyDirection(grid);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        glp.topMargin = CockpitLayout.dp(ctx, 10);
+        glp.topMargin = scaledDp(ctx, 10);
         mCard.addView(grid, glp);
 
         mMeta1 = addMetricCell(ctx, grid, ar ? "المسافة" : "Dist");
@@ -380,11 +430,11 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         val.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vlp.topMargin = CockpitLayout.dp(ctx, 4);
+        vlp.topMargin = scaledDp(ctx, 4);
         cell.addView(val, vlp);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = scaledDp(ctx, 4);
         lp.setMargins(gap, 0, gap, 0);
         row.addView(cell, lp);
         return val;
@@ -401,7 +451,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         FluentTheme.applyDirection(grid);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        glp.topMargin = CockpitLayout.dp(ctx, 10);
+        glp.topMargin = scaledDp(ctx, 10);
         mCard.addView(grid, glp);
 
         mMeta1 = addMetricCell(ctx, grid, ar ? "المحرك" : "Coolant");
@@ -437,7 +487,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         FluentTheme.applyDirection(row);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        rlp.topMargin = CockpitLayout.dp(ctx, 8);
+        rlp.topMargin = scaledDp(ctx, 8);
         mCard.addView(row, rlp);
 
         addActionBtn(ctx, row, ar ? "الشنطة" : "Trunk", new OnClickListener() {
@@ -463,7 +513,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         btn.setOnClickListener(listener);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = scaledDp(ctx, 4);
         lp.setMargins(gap, 0, gap, 0);
         row.addView(btn, lp);
     }
@@ -486,7 +536,7 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         mSecondary.setText("");
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = CockpitLayout.dp(ctx, 4);
+        slp.topMargin = scaledDp(ctx, 4);
         left.addView(mSecondary, slp);
         row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
 
@@ -498,10 +548,10 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         mMeta2.setText("");
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = CockpitLayout.dp(ctx, 4);
+        mlp.topMargin = scaledDp(ctx, 4);
         right.addView(mMeta2, mlp);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rlp.setMarginStart(CockpitLayout.dp(ctx, 10));
+        rlp.setMarginStart(scaledDp(ctx, 10));
         row.addView(right, rlp);
 
         mCard.setOnClickListener(new OnClickListener() {
@@ -530,10 +580,10 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         setTextWithFont(mPrimary, "Shine Wave", true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = CockpitLayout.dp(ctx, 4);
+        tlp.topMargin = scaledDp(ctx, 4);
         info.addView(mPrimary, tlp);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        ilp.setMarginEnd(CockpitLayout.dp(ctx, 10));
+        ilp.setMarginEnd(scaledDp(ctx, 10));
         row.addView(info, ilp);
 
         LinearLayout ctrls = new LinearLayout(ctx);
@@ -559,9 +609,9 @@ public class TitanBuiltInWidgetView extends FrameLayout {
         b.setBackground(DarkPanel.rounded(ctx,
                 primary ? accentColor() : actionBtnBgColor(),
                 FluentTheme.RADIUS_CONTROL, 0));
-        int sz = CockpitLayout.dp(ctx, primary ? 64 : 56);
+        int sz = scaledDp(ctx, primary ? 64 : 56);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
-        int gap = CockpitLayout.dp(ctx, 4);
+        int gap = scaledDp(ctx, 4);
         lp.setMargins(gap, 0, gap, 0);
         b.setLayoutParams(lp);
         b.setOnClickListener(new OnClickListener() {

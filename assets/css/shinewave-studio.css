@@ -2584,3 +2584,206 @@ body.sw-studio-open #shine-wave-card {
 .rtl-mode .swst-bt-connected-card > * + * { margin-left: 0; margin-right: 12px; }
 .swst-bt-seek-row > * + * { margin-left: 14px; }
 .swst-bt-track-meta > * + * { margin-top: 3px; }
+
+/* ------------------------------------------------------------------------
+   CHROME 73 FLEX-GAP FALLBACK — REMAINING STUDIO SURFACES
+   The rules above cover the radio/BT split layouts. These cover the shared
+   header, tabs, body rhythm, generic rows, pills, and the local/internet/apps
+   panels that still used flex `gap` (ignored by the car WebView).
+   ------------------------------------------------------------------------ */
+#swst-header { gap: 0 !important; }
+#swst-header > * + * { margin-left: 10px; }
+
+#swst-tabs { gap: 0 !important; }
+#swst-tabs > * + * { margin-left: 7px; }
+.swst-tabs { min-width: 0; }
+
+.swst-tab { gap: 0 !important; }
+.swst-tab > * + * { margin-left: 6px; }
+.swst-tab { overflow: hidden; }
+
+#swst-body,
+#swst-body.radio-split-mode,
+#swst-body.bt-split-mode,
+#swst-body.local-split-mode,
+#swst-body.inet-split-mode,
+#swst-body.apps-split-mode { gap: 0 !important; }
+#swst-body > * + * { margin-top: 10px; }
+#swst-body.radio-split-mode > * + *,
+#swst-body.bt-split-mode > * + *,
+#swst-body.local-split-mode > * + *,
+#swst-body.inet-split-mode > * + *,
+#swst-body.apps-split-mode > * + * { margin-top: 8px; }
+
+.swst-toolbar { gap: 0 !important; }
+.swst-toolbar > * + * { margin-left: 10px; }
+
+.swst-pill-action { gap: 0 !important; }
+.swst-pill-action > * + * { margin-left: 8px; }
+
+.swst-ctrl-btn { gap: 0 !important; }
+.swst-ctrl-btn > * + * { margin-left: 6px; }
+
+.swst-row { gap: 0 !important; }
+.swst-row > * + * { margin-left: 14px; }
+.swst-row { min-width: 0; }
+
+.swst-row-info { gap: 0 !important; }
+.swst-row-info > * + * { margin-top: 3px; }
+
+.swst-section-head { gap: 0 !important; }
+.swst-section-head > * + * { margin-left: 10px; }
+
+.swst-radio-top-meta { gap: 0 !important; }
+.swst-radio-top-meta > * + * { margin-left: 12px; }
+.swst-rotary-card .swst-radio-top-meta > * + * { margin-left: 8px; }
+
+.swst-freq-readout { gap: 0 !important; }
+.swst-freq-readout > * + * { margin-left: 10px; }
+.swst-rotary-dial .swst-freq-readout > * + * { margin-left: 6px; }
+
+.swst-loc-ctrls-right { gap: 0 !important; }
+.swst-loc-ctrls-right > * + * { margin-left: 10px; }
+
+.swst-loc-mode-btn { gap: 0 !important; }
+.swst-loc-mode-btn > * + * { margin-left: 6px; }
+
+.swst-apps-source-pill { gap: 0 !important; }
+.swst-apps-source-pill > * + * { margin-left: 6px; }
+
+.swst-inet-live-pill { gap: 0 !important; }
+.swst-inet-live-pill > * + * { margin-left: 7px; }
+
+.swst-bt-activate { gap: 0 !important; }
+.swst-bt-activate > * + * { margin-left: 8px; }
+
+.swst-app-tile { gap: 0 !important; }
+.swst-app-tile > * + * { margin-left: 12px; }
+
+.swst-app-tile-meta { gap: 0 !important; }
+.swst-app-tile-meta > * + * { margin-top: 3px; }
+
+.swst-radio-fav-card,
+.swst-radio-all-card,
+.swst-inet-bottom-panel,
+.swst-apps-bottom-panel { gap: 0 !important; }
+.swst-radio-fav-card > * + *,
+.swst-radio-all-card > * + *,
+.swst-inet-bottom-panel > * + *,
+.swst-apps-bottom-panel > * + * { margin-top: 8px; }
+
+.swst-bt-conn-info { gap: 0 !important; }
+.swst-bt-conn-info > * + * { margin-top: 3px; }
+
+/* RTL mirrors */
+.rtl-mode #swst-header > * + *,
+.rtl-mode .swst-toolbar > * + *,
+.rtl-mode .swst-section-head > * + * {
+  margin-left: 0;
+  margin-right: 10px;
+}
+.rtl-mode #swst-tabs > * + * {
+  margin-left: 0;
+  margin-right: 7px;
+}
+.rtl-mode .swst-tab > * + *,
+.rtl-mode .swst-ctrl-btn > * + *,
+.rtl-mode .swst-apps-source-pill > * + * {
+  margin-left: 0;
+  margin-right: 6px;
+}
+.rtl-mode .swst-pill-action > * + *,
+.rtl-mode .swst-radio-top-meta > * + *,
+.rtl-mode .swst-bt-activate > * + * {
+  margin-left: 0;
+  margin-right: 8px;
+}
+.rtl-mode .swst-row > * + * {
+  margin-left: 0;
+  margin-right: 14px;
+}
+/* `.swst-inet-live-pill` is `dir="ltr"`; retain its base `margin-left`. */
+.rtl-mode .swst-app-tile > * + * {
+  margin-left: 0;
+  margin-right: 12px;
+}
+/* `.swst-rotary-stage`, `.swst-radio-ctrl-bar`, `.swst-bt-controls`,
+   `.swst-bt-eq-bars` are explicitly `dir="ltr"`; keep base `margin-left`. */
+
+/* ------------------------------------------------------------------------
+   CHROME 73 FLEX-GAP FALLBACK — SURFACE COVERAGE CONTINUED (v3.0.7)
+   Margin-only fallbacks for every remaining flex surface that still relied
+   on flex `gap` (ignored by the car WebView). Values mirror the original
+   approved gaps so Chrome 73 keeps identical spacing.
+   ------------------------------------------------------------------------ */
+.swst-presets-strip { gap: 0 !important; }
+.swst-presets-strip > * + * { margin-left: 10px; }
+.swst-preset-pill { gap: 0 !important; }
+.swst-preset-pill > * + * { margin-left: 7px; }
+.swst-tuner-hero { gap: 0 !important; }
+.swst-tuner-hero > * + * { margin-top: 8px; }
+.swst-radio-transport-card { gap: 0 !important; }
+.swst-radio-transport-card > * + * { margin-left: 14px; }
+.swst-r-nav-btn { gap: 0 !important; }
+.swst-r-nav-btn > * + * { margin-left: 10px; }
+.swst-r-play-btn { gap: 0 !important; }
+.swst-r-play-btn > * + * { margin-left: 10px; }
+.swst-radio-tune-bar { gap: 0 !important; }
+.swst-radio-tune-bar > * + * { margin-left: 10px; }
+.swst-tune-side > * + *,
+.swst-tune-center > * + * { margin-left: 8px; }
+.swst-suggest-chip { gap: 0 !important; }
+.swst-suggest-chip > * + * { margin-left: 12px; }
+.swst-band-pills { gap: 0 !important; }
+.swst-band-pills > * + * { margin-left: 12px; }
+.swst-band-pills-row { gap: 0 !important; }
+.swst-band-pills-row > * + * { margin-left: 6px; }
+.swst-name-save-row { gap: 0 !important; }
+.swst-name-save-row > * + * { margin-left: 10px; }
+.swst-app-card { gap: 0 !important; }
+.swst-app-card > * + * { margin-top: 12px; }
+.swst-app-actions { gap: 0 !important; }
+.swst-app-actions > * + * { margin-left: 8px; }
+.swst-radio-head-tools { gap: 0 !important; }
+.swst-radio-head-tools > * + * { margin-left: 8px; }
+.swst-dial-sug-pill { gap: 0 !important; }
+.swst-dial-sug-pill > * + * { margin-left: 5px; }
+.swst-bt-activate-cta { gap: 0 !important; }
+.swst-bt-activate-cta > * + * { margin-left: 8px; }
+.swst-bt-eq-bars { gap: 0 !important; }
+.swst-bt-eq-bars > * + * { margin-left: 8px; }
+.swst-radio-tune-card > * + *,
+.swst-radio-fav-card > * + *,
+.swst-radio-all-card > * + * { margin-top: 12px; }
+
+/* RTL mirrors for the continued Chrome 73 fallback surfaces */
+.rtl-mode .swst-presets-strip > * + * { margin-left: 0; margin-right: 10px; }
+.rtl-mode .swst-preset-pill > * + * { margin-left: 0; margin-right: 7px; }
+.rtl-mode .swst-tuner-hero > * + * { margin-top: 8px; }
+.rtl-mode .swst-radio-transport-card > * + * { margin-left: 0; margin-right: 14px; }
+.rtl-mode .swst-r-nav-btn > * + *,
+.rtl-mode .swst-r-play-btn > * + * { margin-left: 0; margin-right: 10px; }
+.rtl-mode .swst-radio-tune-bar > * + * { margin-left: 0; margin-right: 10px; }
+.rtl-mode .swst-tune-side > * + *,
+.rtl-mode .swst-tune-center > * + * { margin-left: 0; margin-right: 8px; }
+.rtl-mode .swst-suggest-chip > * + * { margin-left: 0; margin-right: 12px; }
+/* `.swst-band-pills` is `dir="ltr"`; retain base `margin-left`. */
+.rtl-mode .swst-band-pills-row > * + * { margin-left: 0; margin-right: 6px; }
+.rtl-mode .swst-name-save-row > * + * { margin-left: 0; margin-right: 10px; }
+.rtl-mode .swst-app-card > * + * { margin-left: 0; margin-right: 12px; }
+.rtl-mode .swst-app-actions > * + * { margin-left: 0; margin-right: 8px; }
+.rtl-mode .swst-radio-head-tools > * + * { margin-left: 0; margin-right: 8px; }
+.rtl-mode .swst-dial-sug-pill > * + * { margin-left: 0; margin-right: 5px; }
+.rtl-mode .swst-bt-activate-cta > * + * { margin-left: 0; margin-right: 8px; }
+/* `.swst-bt-eq-bars` is `dir="ltr"`; retain base `margin-left`. */
+.rtl-mode .swst-radio-tune-card > * + *,
+.rtl-mode .swst-radio-fav-card > * + *,
+.rtl-mode .swst-radio-all-card > * + * { margin-top: 12px; }
+.rtl-mode .swst-app-card > * + * { margin-top: 12px; }
+
+/* Keep the full Russian `Медиа приложения` label on one line. */
+html[lang="ru"] #swst-panel .swst-tab[data-tab="EXTERNAL_APP"] {
+  flex: 0 0 200px !important;
+  min-width: 200px !important;
+}
+/* `.swst-freq-readout` lives inside `.swst-rotary-stage dir="ltr"`. */

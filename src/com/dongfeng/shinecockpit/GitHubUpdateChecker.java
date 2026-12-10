@@ -67,7 +67,7 @@ public class GitHubUpdateChecker {
                         // Without knowing our own version we cannot compare safely, so we do not
                         // offer an update at all (better than offering the same version forever).
                         if (!silentIfUpToDate) {
-                            showToast(appCtx, "تعذر معرفة إصدار اللانشر الحالي.");
+                            showToast(appCtx, FluentTheme.t("updater_unavailable"));
                         }
                         return;
                     }
@@ -91,7 +91,7 @@ public class GitHubUpdateChecker {
 
                         JSONObject release = new JSONObject(sb.toString());
                         final String latestTag = release.getString("tag_name").replace("v", "").replace("V", "").trim();
-                        final String releaseNotes = release.optString("body", "تحسينات عامة وإصلاح أخطاء.");
+                        final String releaseNotes = release.optString("body", FluentTheme.t("updater_dialog_notes"));
 
                         String downloadUrl = null;
                         if (release.has("assets")) {
@@ -122,22 +122,22 @@ public class GitHubUpdateChecker {
                                             showUpdateDialog(uiCtx, finalCurVer, latestTag, releaseNotes, finalDownloadUrl);
                                         }
                                     } else if (!silentIfUpToDate) {
-                                        Toast.makeText(appCtx, "يتوفر إصدار جديد (v" + latestTag + ") على GitHub ولكن ملف التثبيت غير مرفق بعد.", Toast.LENGTH_LONG).show();
+                                        Toast.makeText(appCtx, FluentTheme.t("updater_new_available") + " (v" + latestTag + ") " + FluentTheme.t("updater_install_file_missing"), Toast.LENGTH_LONG).show();
                                     }
                                 } else if (!silentIfUpToDate) {
-                                    Toast.makeText(appCtx, "اللانشر على أحدث إصدار بالفعل (v" + finalCurVer + ")", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(appCtx, FluentTheme.t("updater_up_to_date") + " (v" + finalCurVer + ")", Toast.LENGTH_SHORT).show();
                                 }
                             }
                         });
                     } else {
                         if (!silentIfUpToDate) {
-                            showToast(appCtx, "تعذر الاتصال بـ GitHub للتحقق من التحديثات.");
+                            showToast(appCtx, FluentTheme.t("updater_check_failed"));
                         }
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "Update check failed: " + e.getMessage());
                     if (!silentIfUpToDate) {
-                        showToast(appCtx, "خطأ في فحص التحديثات، تأكد من الاتصال بالإنترنت.");
+                        showToast(appCtx, FluentTheme.t("updater_check_error"));
                     }
                 }
             }
@@ -171,16 +171,18 @@ public class GitHubUpdateChecker {
             return;
         }
         new AlertDialog.Builder(context)
-                .setTitle("🚀 تحديث جديد متاح (v" + currentVersion + " ← v" + newVersion + ")")
-                .setMessage("الإصدار الحالي: v" + currentVersion + "  •  الجديد: v" + newVersion
-                        + "\n\nملاحظات الإصدار:\n\n" + notes + "\n\nهل تريد تنزيل التحديث وتثبيته الآن؟")
-                .setPositiveButton("تحديث الآن", new DialogInterface.OnClickListener() {
+                .setTitle(FluentTheme.t("updater_new_available_title") + " (v" + currentVersion + " → v" + newVersion + ")")
+                .setMessage(FluentTheme.t("updater_new_available_body")
+                        .replace("{0}", currentVersion)
+                        .replace("{1}", newVersion)
+                        .replace("{2}", notes))
+                .setPositiveButton(FluentTheme.t("updater_update_now"), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         downloadAndInstall(context, downloadUrl, newVersion);
                     }
                 })
-                .setNegativeButton("لاحقاً", null)
+                .setNegativeButton(FluentTheme.t("updater_later"), null)
                 .setCancelable(true)
                 .show();
     }
@@ -214,7 +216,7 @@ public class GitHubUpdateChecker {
         try {
             final DownloadManager manager = (DownloadManager) appContext.getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) {
-                Toast.makeText(appContext, "خدمة DownloadManager غير متاحة في النظام", Toast.LENGTH_SHORT).show();
+                Toast.makeText(appContext, FluentTheme.t("updater_download_service_missing"), Toast.LENGTH_SHORT).show();
                 return;
             }
 
@@ -227,14 +229,14 @@ public class GitHubUpdateChecker {
             }
 
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-            request.setTitle("Titan Launcher v" + version);
-            request.setDescription("جاري تنزيل التحديث الجديد...");
+            request.setTitle(FluentTheme.t("updater_download_progress_title") + " v" + version);
+            request.setDescription(FluentTheme.t("updater_downloading"));
             request.setMimeType(APK_MIME_TYPE);
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             // The launcher's private folder on storage: needs no extra permission.
             request.setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, fileName);
 
-            Toast.makeText(appContext, "بدأ تنزيل التحديث في الخلفية...", Toast.LENGTH_LONG).show();
+            Toast.makeText(appContext, FluentTheme.t("updater_download_started"), Toast.LENGTH_LONG).show();
             final long downloadId = manager.enqueue(request);
             final Handler progressHandler = new Handler(Looper.getMainLooper());
             AlertDialog progressDlg = null;
@@ -261,9 +263,9 @@ public class GitHubUpdateChecker {
                     box.addView(tmpBar);
 
                     progressDlg = new AlertDialog.Builder(act)
-                            .setTitle("جاري تنزيل Titan Launcher v" + version)
+                            .setTitle(FluentTheme.t("updater_download_progress_title") + " v" + version)
                             .setView(box)
-                            .setNegativeButton("إخفاء في الخلفية", null)
+                            .setNegativeButton(FluentTheme.t("updater_later"), null)
                             .setCancelable(true)
                             .create();
                     try {
@@ -309,21 +311,21 @@ public class GitHubUpdateChecker {
                     }
 
                     if (!isDownloadSuccessful(manager, downloadId)) {
-                        Toast.makeText(appContext, "فشل تنزيل التحديث، حاول مرة أخرى.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(appContext, FluentTheme.t("updater_download_failed"), Toast.LENGTH_LONG).show();
                         return;
                     }
 
                     // A safe "content://" link the installer is allowed to read (see note 1 above).
                     Uri apkUri = manager.getUriForDownloadedFile(downloadId);
                     if (apkUri == null) {
-                        Toast.makeText(appContext, "تعذر العثور على ملف التحديث بعد التنزيل.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(appContext, FluentTheme.t("updater_download_not_found"), Toast.LENGTH_LONG).show();
                         return;
                     }
 
                     // See note 2 above: the user must allow this launcher to install apps.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                             && !appContext.getPackageManager().canRequestPackageInstalls()) {
-                        Toast.makeText(appContext, "اسمح للانشر بتثبيت التطبيقات ثم اضغط تحديث مرة أخرى.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(appContext, FluentTheme.t("updater_install_permission"), Toast.LENGTH_LONG).show();
                         Intent allowIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:" + appContext.getPackageName()));
                         allowIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -331,7 +333,7 @@ public class GitHubUpdateChecker {
                         return;
                     }
 
-                    Toast.makeText(appContext, "اكتمل التنزيل! جاري فتح التثبيت...", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(appContext, FluentTheme.t("updater_download_complete"), Toast.LENGTH_SHORT).show();
                     Intent installIntent = new Intent(Intent.ACTION_VIEW);
                     installIntent.setDataAndType(apkUri, APK_MIME_TYPE);
                     // NEW_TASK: required when opening a screen from outside an Activity.
@@ -398,7 +400,7 @@ public class GitHubUpdateChecker {
                                                 try { finalProgressDlg.dismiss(); } catch (Throwable ignored) {}
                                             }
                                             if (fStatus == DownloadManager.STATUS_FAILED) {
-                                                Toast.makeText(appContext, "فشل تنزيل التحديث، حاول مرة أخرى.", Toast.LENGTH_LONG).show();
+                                                Toast.makeText(appContext, FluentTheme.t("updater_download_failed"), Toast.LENGTH_LONG).show();
                                             }
                                             return;
                                         }
@@ -437,7 +439,7 @@ public class GitHubUpdateChecker {
 
         } catch (Exception e) {
             Log.e(TAG, "Download error: " + e.getMessage(), e);
-            Toast.makeText(appContext, "فشل بدء التنزيل: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(appContext, FluentTheme.t("updater_download_start_failed") + " " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 

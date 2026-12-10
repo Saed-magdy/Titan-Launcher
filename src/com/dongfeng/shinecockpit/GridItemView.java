@@ -23,7 +23,7 @@ import android.widget.TextView;
 public final class GridItemView {
 
     /** Icon box on the widget grid, in base canvas px (the 5 quick apps use 68). */
-    public static final float ICON_BASE = 88f;
+    public static final float ICON_BASE = 68f;
 
     private GridItemView() {
     }
@@ -52,7 +52,8 @@ public final class GridItemView {
 
         TextView label = new TextView(ctx);
         String text = item.isFolder()
-                ? (TextUtils.isEmpty(item.folderName) ? "Folder" : item.folderName)
+                ? (TextUtils.isEmpty(item.folderName) || "Folder".equalsIgnoreCase(item.folderName)
+                    ? FluentTheme.t("folder") : item.folderName)
                 : (TextUtils.isEmpty(item.label)
                     ? AppIconCache.getLabel(ctx, item.packageName, item.activityName)
                     : item.label);

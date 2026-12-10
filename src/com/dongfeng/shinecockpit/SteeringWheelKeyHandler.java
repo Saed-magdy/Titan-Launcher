@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.KeyEvent;
 
+import com.dongfeng.shinecockpit.shinewave.core.AudioSourceType;
 import com.dongfeng.shinecockpit.shinewave.core.ShineWaveEngine;
 
 /**
@@ -25,6 +26,9 @@ public final class SteeringWheelKeyHandler {
     private static final long SWC_SEEK_STEP_MS = 10000L;
     private static final long SWC_SEEK_WATCHDOG_MS = 12000L;
     private static final long CENTER_KEY_DEBOUNCE_MS = 350L;
+    // MODE dial: the audio source is only committed after this idle window,
+    // so pressing repeatedly moves the needle without switching sound yet.
+    private static final long MODE_COMMIT_DELAY_MS = 2000L;
     private static final int QG_CB_FLAG_ALWAYS = 2;
     private static final int QG_INTERCEPT_PRIORITY = 1000;
 
@@ -35,6 +39,9 @@ public final class SteeringWheelKeyHandler {
     private static final int QG_KEY_PREVIOUS = 4;
     private static final int QG_KEY_PLAY_PAUSE = 6;
     private static final int QG_KEY_MEDIA_OK = 145;
+    // Steering MODE (source) button: QGSink maps 64/65 -> MODE_SWITCH (action 8192).
+    private static final int QG_KEY_MODE_A = 64;
+    private static final int QG_KEY_MODE_B = 65;
     private static final int QG_LONG_NEXT_KEY = 14;
     private static final int QG_LONG_PREVIOUS_KEY = 13;
 
@@ -56,6 +63,15 @@ public final class SteeringWheelKeyHandler {
     private Runnable mLongPressSeekRunnable = null;
     private Runnable mContinuousSeekRunnable = null;
     private Runnable mSeekWatchdogRunnable = null;
+    private AudioSourceType mPendingModeSource = null;
+    private AudioSourceType mModeBaseSource = null;
+    private final Runnable mModeCommitRunnable = new Runnable() {
+        @Override public void run() { commitPendingModeSource(); }
+    };
+    // Cached parse of user_settings so the KeyManager binder thread does not
+    // re-parse the whole JSON on every key phase.
+    private static volatile String sModeSettingsJson = null;
+    private static volatile boolean sModeSettingsEnabled = false;
     private int mPressedSwcKey = 0;
     private boolean mIsLongPressSeeking = false;
     private volatile boolean mQingganSeekActive = false;
@@ -91,6 +107,94 @@ public final class SteeringWheelKeyHandler {
             }
         }
         return false;
+    }
+
+    private boolean isModeSourceCycleEnabled() {
+        try {
+            if (mContext == null) return false;
+            String json = mContext.getSharedPreferences("ShineHubPrefs", Context.MODE_PRIVATE)
+                    .getString("user_settings", "");
+            if (json == null || json.isEmpty()) {
+                sModeSettingsJson = json;
+                sModeSettingsEnabled = false;
+                return false;
+            }
+            if (json.equals(sModeSettingsJson)) return sModeSettingsEnabled;
+            boolean enabled = new org.json.JSONObject(json).optBoolean("modeSourceCycle", false);
+            sModeSettingsJson = json;
+            sModeSettingsEnabled = enabled;
+            return enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void cycleShineWaveSource() {
+        try {
+            ShineWaveEngine sw = mCallback != null ? mCallback.getShineWaveEngine() : null;
+            if (sw == null) return;
+            AudioSourceType[] order = AudioSourceType.values();
+            // First press of a burst: remember the real source so a commit is
+            // cancelled if something else changes the source during the wait.
+            if (mPendingModeSource == null) {
+                mModeBaseSource = sw.getCurrentSource();
+            }
+            // Continue from the visual preview when presses come faster than the
+            // commit window, otherwise from the source actually playing.
+            AudioSourceType base = (mPendingModeSource != null)
+                    ? mPendingModeSource : mModeBaseSource;
+            int idx = (base != null) ? base.ordinal() : -1;
+            AudioSourceType next = order[(idx + 1) % order.length];
+            mPendingModeSource = next;
+            Log.i(TAG, "MODE short click: preview " + next.getKey()
+                    + " (commit in " + MODE_COMMIT_DELAY_MS + "ms)");
+            // Visual only: move the selection now, switch sound after the idle window.
+            SourceSwitcherOverlay.showOrUpdate(mContext, next, mModeBaseSource, MODE_COMMIT_DELAY_MS);
+            mHandler.removeCallbacks(mModeCommitRunnable);
+            mHandler.postDelayed(mModeCommitRunnable, MODE_COMMIT_DELAY_MS);
+        } catch (Throwable t) {
+            Log.w(TAG, "cycleShineWaveSource failed: " + t.getMessage());
+        }
+    }
+
+    private void commitPendingModeSource() {
+        AudioSourceType target = mPendingModeSource;
+        AudioSourceType base = mModeBaseSource;
+        mPendingModeSource = null;
+        mModeBaseSource = null;
+        if (target == null) return;
+        try {
+            if (!isModeSourceCycleEnabled()) {
+                Log.i(TAG, "MODE idle confirm: cancelled, option disabled");
+                return;
+            }
+            if (shouldYieldToSystemCallOrAvm()) {
+                // A call or the 360 camera started during the two-second wait:
+                // do not disturb it, keep the factory audio state.
+                Log.i(TAG, "MODE idle confirm: cancelled, call/AVM active");
+                return;
+            }
+            ShineWaveEngine sw = mCallback != null ? mCallback.getShineWaveEngine() : null;
+            if (sw != null) {
+                AudioSourceType cur = sw.getCurrentSource();
+                if (base != null && cur != base) {
+                    // Source was changed by something else (UI tile, another
+                    // app...) during the wait: honour that change.
+                    Log.i(TAG, "MODE idle confirm: cancelled, source changed externally to "
+                            + (cur == null ? "null" : cur.getKey()));
+                    return;
+                }
+                if (cur != target) {
+                    Log.i(TAG, "MODE idle confirm: switching source "
+                            + (cur == null ? "null" : cur.getKey()) + " -> " + target.getKey());
+                    sw.selectSource(target, true);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "commitPendingModeSource failed: " + t.getMessage());
+        } finally {
+            SourceSwitcherOverlay.dismiss();
+        }
     }
 
     public void registerQingganKeys() {
@@ -140,12 +244,35 @@ public final class SteeringWheelKeyHandler {
                         final String name = method.getName();
                         if (args != null && args.length > 0 && args[0] instanceof Number) {
                             final int keyCode = ((Number) args[0]).intValue();
-                            final boolean isHandledMedia = isQingganMediaKey(keyCode);
+                            final boolean isModeKey = keyCode == QG_KEY_MODE_A || keyCode == QG_KEY_MODE_B;
+                            final boolean modeCycleActive = isModeKey && isModeSourceCycleEnabled();
+                            final boolean isHandledMedia = isQingganMediaKey(keyCode) || modeCycleActive;
                             if (!isHandledMedia) {
                                 return false;
                             }
                             if (shouldYieldToSystemCallOrAvm()) {
                                 stopQingganSeek();
+                                if (isModeKey) {
+                                    // While Titan owns MODE, never let the stock
+                                    // source switch fire. During a call or the
+                                    // 360 camera we stay silent and do not show
+                                    // the dial, so the safety view is unobstructed.
+                                    return "onKeyShortClick".equals(name);
+                                }
+                                return false;
+                            }
+                            if (isModeKey) {
+                                // Short click only: cycle our five sources and swallow
+                                // the event so the stock MODE_SWITCH never fires.
+                                // Every other phase (down/hold/long) passes through
+                                // untouched, preserving the stock long-press restart.
+                                Log.i(TAG, "MODE phase=" + name + " cycle=active");
+                                if ("onKeyShortClick".equals(name)) {
+                                    mHandler.post(new Runnable() {
+                                        @Override public void run() { cycleShineWaveSource(); }
+                                    });
+                                    return true;
+                                }
                                 return false;
                             }
                             if ("onKeyDown".equals(name)) {
@@ -451,6 +578,10 @@ public final class SteeringWheelKeyHandler {
     }
 
     public void release() {
+        mHandler.removeCallbacks(mModeCommitRunnable);
+        mPendingModeSource = null;
+        mModeBaseSource = null;
+        SourceSwitcherOverlay.dismiss();
         cancelSeekTimers();
         cancelSeekWatchdogLocked();
         mQingganSeekActive = false;

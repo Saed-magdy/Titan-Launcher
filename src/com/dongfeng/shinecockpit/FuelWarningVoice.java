@@ -3,8 +3,9 @@ package com.dongfeng.shinecockpit;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.ToneGenerator;
+import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -44,7 +45,7 @@ final class FuelWarningVoice {
     private boolean mTtsReady = false;
     private boolean mTtsFailed = false;
     private AudioFocusRequest mFocusRequest;
-    private ToneGenerator mBeepTone;
+    private boolean mToneErrorLogged = false;
 
     // A message waiting for the voice engine to finish starting.
     private String mPendingText;
@@ -179,14 +180,7 @@ final class FuelWarningVoice {
         mMain.post(new Runnable() {
             @Override
             public void run() {
-                try {
-                    if (mBeepTone == null) {
-                        mBeepTone = new ToneGenerator(AudioManager.STREAM_MUSIC, 95);
-                    }
-                    mBeepTone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
-                } catch (Exception e) {
-                    Log.w(TAG, "Could not play beep", e);
-                }
+                playToneBuffer(940, 180, 0, 0);
             }
         });
     }
@@ -205,20 +199,90 @@ final class FuelWarningVoice {
     private void chime(ResultListener listener) {
         try {
             requestFocus();
-            final ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600);
+            playToneBuffer(720, 130, 990, 230);
             mMain.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    try { tone.release(); } catch (Exception ignored) {}
                     releaseFocus();
                 }
             }, 900);
         } catch (Exception e) {
-            Log.w(TAG, "Could not play the chime", e);
+            if (!mToneErrorLogged) {
+                mToneErrorLogged = true;
+                Log.w(TAG, "Could not play the chime", e);
+            }
             releaseFocus();
         }
         if (listener != null) listener.onResult(false);
+    }
+
+    /**
+     * Plays launcher-generated tones (one or two sine bursts) through an
+     * AudioTrack. This does not depend on ToneGenerator or any external
+     * engine, which are silent on some head-unit firmware.
+     */
+    private void playToneBuffer(int freq1, int dur1Ms, int freq2, int dur2Ms) {
+        try {
+            final int sampleRate = 22050;
+            final int gapMs = 80;
+            int totalMs = dur1Ms + (freq2 > 0 ? gapMs + dur2Ms : 0);
+            int samples = Math.max(1, sampleRate * totalMs / 1000);
+            short[] buf = new short[samples];
+            fillTone(buf, sampleRate, 0, dur1Ms, freq1);
+            if (freq2 > 0) {
+                fillTone(buf, sampleRate, dur1Ms + gapMs, dur2Ms, freq2);
+            }
+            AudioTrack track;
+            if (Build.VERSION.SDK_INT >= 26) {
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build())
+                        .setBufferSizeInBytes(buf.length * 2)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build();
+            } else {
+                track = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        buf.length * 2, AudioTrack.MODE_STATIC);
+            }
+            track.write(buf, 0, buf.length);
+            track.setVolume(1.0f);
+            track.play();
+            final AudioTrack playing = track;
+            mMain.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try { playing.release(); } catch (Exception ignored) {}
+                }
+            }, totalMs + 200L);
+        } catch (Exception e) {
+            if (!mToneErrorLogged) {
+                mToneErrorLogged = true;
+                Log.w(TAG, "Could not play generated tone", e);
+            }
+        }
+    }
+
+    private static void fillTone(short[] buf, int sampleRate, int startMs, int durMs, int freq) {
+        int start = sampleRate * startMs / 1000;
+        int len = Math.max(1, sampleRate * durMs / 1000);
+        int ramp = Math.max(1, sampleRate * 6 / 1000);
+        for (int i = 0; i < len; i++) {
+            int idx = start + i;
+            if (idx < 0 || idx >= buf.length) break;
+            double env = 1.0;
+            if (i < ramp) env = i / (double) ramp;
+            else if (i > len - ramp) env = Math.max(0.0, (len - i) / (double) ramp);
+            double v = Math.sin(2.0 * Math.PI * freq * i / (double) sampleRate) * env;
+            buf[idx] = (short) Math.max(-32767, Math.min(32767, (int) (v * 28000.0)));
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -263,12 +327,6 @@ final class FuelWarningVoice {
             if (mTts != null) {
                 mTts.stop();
                 mTts.shutdown();
-            }
-        } catch (Exception ignored) {}
-        try {
-            if (mBeepTone != null) {
-                mBeepTone.release();
-                mBeepTone = null;
             }
         } catch (Exception ignored) {}
         mTts = null;

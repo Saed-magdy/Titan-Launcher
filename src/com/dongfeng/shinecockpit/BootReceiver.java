@@ -18,6 +18,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || "android.intent.action.QUICKBOOT_POWERON".equals(action)
                 || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) {
+            Smart360Service.start(context.getApplicationContext());
             SharedPreferences prefs = context.getSharedPreferences("ShineHubPrefs", Context.MODE_PRIVATE);
             boolean autoBoot = prefs.getBoolean("auto_boot_enabled", true);
             if (autoBoot) {

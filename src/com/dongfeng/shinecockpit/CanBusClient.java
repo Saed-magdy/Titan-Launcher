@@ -29,6 +29,16 @@ public class CanBusClient {
     private static final int TRANSACTION_SET_VEHICLE_STATE = 52;
     // Transaction code 51 = int a(VehicleState vehicleState) [getVehicleState]
     private static final int TRANSACTION_GET_VEHICLE_STATE = 51;
+
+    // Original Comfort Controls mappings (ON=2, OFF=1).
+    private static final int COMFORT_ON = 2;
+    private static final int COMFORT_OFF = 1;
+    private static final int COMFORT_WALK_LOCK_ORDINAL = 174;
+    private static final int COMFORT_WALK_LOCK_STATE = 234;
+    private static final int COMFORT_SPEED_LOCK_ORDINAL = 195;
+    private static final int COMFORT_SPEED_LOCK_STATE = 254;
+    private static final int COMFORT_OFF_UNLOCK_ORDINAL = 13;
+    private static final int COMFORT_OFF_UNLOCK_STATE = 52;
     // Transaction code 30 = setAirCondition(AirConditionState state, int value)
     private static final int TRANSACTION_SET_AIR_CONDITION = 30;
     // Transaction code 25 = int y() -> N() -> this.b [getSpeed in km/h directly from CAN bus]
@@ -322,6 +332,77 @@ public class CanBusClient {
     }
 
     /**
+     * Raw VehicleState transaction 52 for vendor options that are not in the
+     * local generated enum.  The vendor still receives a real VehicleState
+     * parcel: present=1, ordinal, state value, then the new value.
+     */
+    public boolean setVehicleStateRaw(int ordinal, int stateValue, int value) {
+        if (!isConnected()) {
+            if (!connectService()) {
+                scheduleReconnectIfNeeded();
+                Log.w(TAG, "setVehicleStateRaw unavailable: " + ordinal + "," + stateValue + " -> " + value);
+                return false;
+            }
+        }
+
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeInt(1);
+            data.writeInt(ordinal);
+            data.writeInt(stateValue);
+            data.writeInt(value);
+
+            boolean res = mServiceBinder.transact(TRANSACTION_SET_VEHICLE_STATE, data, reply, 0);
+            if (reply.dataSize() > 0) reply.readException();
+            Log.i(TAG, "Sent raw CAN command: ordinal=" + ordinal + " state=" + stateValue
+                    + " value=" + value + " (Res: " + res + ")");
+            return res;
+        } catch (Exception e) {
+            Log.e(TAG, "Error executing setVehicleStateRaw", e);
+            return false;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /**
+     * Raw VehicleState transaction 51 readback for vendor options not in the
+     * local generated enum.  Returns -1 when the vehicle has not reported it.
+     */
+    public int getVehicleStateRaw(int ordinal, int stateValue) {
+        if (!isConnected()) {
+            if (!connectService()) {
+                scheduleReconnectIfNeeded();
+                return -1;
+            }
+        }
+
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeInt(1);
+            data.writeInt(ordinal);
+            data.writeInt(stateValue);
+
+            boolean res = mServiceBinder.transact(TRANSACTION_GET_VEHICLE_STATE, data, reply, 0);
+            if (res) {
+                if (reply.dataSize() > 0) reply.readException();
+                return reply.readInt();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error in getVehicleStateRaw: ordinal=" + ordinal + " value=" + stateValue, e);
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+        return -1;
+    }
+
+    /**
      * Set A/C State via official AIDL Binder Transaction 30
      */
     public boolean setAirCondition(AirConditionState state, int value) {
@@ -404,9 +485,9 @@ public class CanBusClient {
         public final boolean[] tpmsPressureValid = new boolean[4];
         public boolean sportMode = false;
         public boolean canConnected = false;
-        public int speedLock = -1;  // AutomaticLocking: 3 = ON, 1 = OFF, -1 = unknown
-        public int walkLock = -1;   // WALK_LOCK_SWITCH: 1 = ON, 0 = OFF, -1 = unknown
-        public int offUnlock = -1;  // ShutdownAutoUlockSwitch: 1 = ON, 0 = OFF, -1 = unknown
+        public int speedLock = -1;  // Comfort raw ordinal=195 state=254: 2=ON, 1=OFF, -1=unknown
+        public int walkLock = -1;   // Comfort raw ordinal=174 state=234: 2=ON, 1=OFF, -1=unknown
+        public int offUnlock = -1;  // Comfort raw ordinal=13 state=52: 2=ON, 1=OFF, -1=unknown
         public String gear = "P";   // P, R, N, D, M
         public String sunroofState = "close"; // "close", "open", "tilt"
         public int sunroofPos = 0;            // 0=closed, >0=open pos
@@ -981,9 +1062,9 @@ public class CanBusClient {
         try {
             long locksNow = System.currentTimeMillis();
             if (mLastLocksPollMs == 0L || (locksNow - mLastLocksPollMs) >= 5000L) {
-                mCachedSpeedLock = getVehicleState(VehicleState.AutomaticLocking);
-                mCachedWalkLock = getVehicleState(VehicleState.WALK_LOCK_SWITCH);
-                mCachedOffUnlock = getVehicleState(VehicleState.ShutdownAutoUlockSwitch);
+                mCachedSpeedLock = getVehicleStateRaw(COMFORT_SPEED_LOCK_ORDINAL, COMFORT_SPEED_LOCK_STATE);
+                mCachedWalkLock = getVehicleStateRaw(COMFORT_WALK_LOCK_ORDINAL, COMFORT_WALK_LOCK_STATE);
+                mCachedOffUnlock = getVehicleStateRaw(COMFORT_OFF_UNLOCK_ORDINAL, COMFORT_OFF_UNLOCK_STATE);
                 mLastLocksPollMs = locksNow;
             }
             snap.speedLock = mCachedSpeedLock;
@@ -1241,30 +1322,30 @@ public class CanBusClient {
             } else if ("ALL_WINDOW_CONTROL".equalsIgnoreCase(command)) {
                 handleWindowCommand(VehicleState.ALL_WINDOW_CONTROL, value);
             } else if ("AutomaticLocking".equalsIgnoreCase(command)) {
-                int canVal = (value == 1 || value == 3) ? 3 : 1; // 3 = ON (10km/h), 1 = OFF
+                int canVal = (value == COMFORT_ON) ? COMFORT_ON : COMFORT_OFF;
                 mCachedSpeedLock = canVal;
                 mLastLocksPollMs = 0L;
-                setVehicleState(VehicleState.AutomaticLocking, canVal);
+                setVehicleStateRaw(COMFORT_SPEED_LOCK_ORDINAL, COMFORT_SPEED_LOCK_STATE, canVal);
                 if (mContext != null) {
                     try {
                         android.provider.Settings.System.putInt(mContext.getContentResolver(), "AutomaticLocking", canVal);
                     } catch (Exception ignored) {}
                 }
             } else if ("WALK_LOCK_SWITCH".equalsIgnoreCase(command)) {
-                int canVal = value != 0 ? 1 : 0;
+                int canVal = (value == COMFORT_ON) ? COMFORT_ON : COMFORT_OFF;
                 mCachedWalkLock = canVal;
                 mLastLocksPollMs = 0L;
-                setVehicleState(VehicleState.WALK_LOCK_SWITCH, canVal);
+                setVehicleStateRaw(COMFORT_WALK_LOCK_ORDINAL, COMFORT_WALK_LOCK_STATE, canVal);
                 if (mContext != null) {
                     try {
                         android.provider.Settings.System.putInt(mContext.getContentResolver(), "WALK_LOCK_SWITCH", canVal);
                     } catch (Exception ignored) {}
                 }
             } else if ("ShutdownAutoUlockSwitch".equalsIgnoreCase(command)) {
-                int canVal = value != 0 ? 1 : 0;
+                int canVal = (value == COMFORT_ON) ? COMFORT_ON : COMFORT_OFF;
                 mCachedOffUnlock = canVal;
                 mLastLocksPollMs = 0L;
-                setVehicleState(VehicleState.ShutdownAutoUlockSwitch, canVal);
+                setVehicleStateRaw(COMFORT_OFF_UNLOCK_ORDINAL, COMFORT_OFF_UNLOCK_STATE, canVal);
                 if (mContext != null) {
                     try {
                         android.provider.Settings.System.putInt(mContext.getContentResolver(), "ShutdownAutoUlockSwitch", canVal);

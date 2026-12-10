@@ -36,14 +36,14 @@
 
     <div class="statusbar-indicators" id="statusbar-indicators">
       <!-- Bluetooth Indicator -->
-      <div class="sb-indicator-btn connected" id="sb-indicator-bluetooth" onclick="openConnectivityModal('bluetooth')" title="Bluetooth: Connected">
+      <div class="sb-indicator-btn connected" id="sb-indicator-bluetooth" onclick="openConnectivityModal('bluetooth')" title="Bluetooth: Connected" data-i18n-title="connectivity_bluetooth" aria-label="Bluetooth">
         <svg class="sb-icon sb-icon-bluetooth" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path class="sb-shape" d="M 6.5 6.5 L 17.5 17.5 L 12 23 L 12 1 L 17.5 6.5 L 6.5 17.5" />
           <line class="sb-dash" x1="4" y1="4" x2="20" y2="20" stroke-width="2.2" stroke-linecap="round" />
         </svg>
       </div>
       <!-- Wi-Fi Indicator -->
-      <div class="sb-indicator-btn connected" id="sb-indicator-wifi" onclick="openConnectivityModal('wifi')" title="Wi-Fi: Connected">
+      <div class="sb-indicator-btn connected" id="sb-indicator-wifi" onclick="openConnectivityModal('wifi')" title="Wi-Fi: Connected" data-i18n-title="connectivity_wifi" aria-label="Wi-Fi">
         <svg class="sb-icon sb-icon-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path class="sb-shape" d="M 1.5 8.5 C 7.5 3 16.5 3 22.5 8.5" />
           <path class="sb-shape" d="M 5 12.5 C 9 9 15 9 19 12.5" />
@@ -53,7 +53,7 @@
         </svg>
       </div>
       <!-- Cellular / Network Indicator -->
-      <div class="sb-indicator-btn connected" id="sb-indicator-cellular" onclick="openConnectivityModal('cellular')" title="Cellular Network: Connected">
+      <div class="sb-indicator-btn connected" id="sb-indicator-cellular" onclick="openConnectivityModal('cellular')" title="Cellular Network: Connected" data-i18n-title="connectivity_cellular" aria-label="Cellular Network">
         <svg class="sb-icon sb-icon-cellular" viewBox="0 0 24 24" fill="currentColor">
           <rect class="sb-shape" x="2" y="16" width="3.2" height="6" rx="1" />
           <rect class="sb-shape" x="7.2" y="12" width="3.2" height="10" rx="1" />
@@ -63,7 +63,7 @@
         </svg>
       </div>
       <!-- Settings Icon Indicator (unified 24x24 line icon, matching top status icons) -->
-      <div class="sb-indicator-btn" id="sb-indicator-settings" title="Settings" onclick="openSettings()">
+      <div class="sb-indicator-btn" id="sb-indicator-settings" title="Settings" data-i18n-title="m-title" onclick="openSettings()">
         <svg class="sb-icon sb-icon-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3.2"/>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -162,6 +162,7 @@
         <path d="M 24 6.5 L 44 41 C 44.5 41.9 43.8 43 42.7 43 L 5.3 43 C 4.2 43 3.5 41.9 4 41 Z" stroke-width="3" />
         <path d="M 24 16.5 L 36.5 37.5 L 11.5 37.5 Z" stroke-width="2.4" />
       </svg>
+      <span class="light-bar-label" id="lbl-lgt-hazard">Hazard</span>
     </button>
     <div class="light-bar-divider"></div>
     <button class="light-bar-btn btn-fog" id="btn-lgt-fog" onclick="toggleLight('fog')" title="Front Fog Lights">
@@ -172,6 +173,7 @@
         <line x1="25" y1="31" x2="6" y2="38" stroke-width="2.8" />
         <path d="M 15 9 C 18 14 12 19 15 24 C 18 29 12 34 15 39 C 18 44 12 47 15 49" stroke-width="2.6" />
       </svg>
+      <span class="light-bar-label" id="lbl-lgt-fog">Fog</span>
     </button>
     <div class="light-bar-divider"></div>
     <button class="light-bar-btn btn-dipped" id="btn-lgt-dipped" onclick="toggleLight('dipped')" title="Low Beam">
@@ -181,6 +183,7 @@
         <line x1="25" y1="24" x2="6" y2="31" stroke-width="2.8" />
         <line x1="25" y1="31" x2="6" y2="38" stroke-width="2.8" />
       </svg>
+      <span class="light-bar-label" id="lbl-lgt-dipped">Low beam</span>
     </button>
     <div class="light-bar-divider"></div>
     <button class="light-bar-btn btn-pos" id="btn-lgt-pos" onclick="toggleLight('position')" title="Position / Parking Lights">
@@ -194,6 +197,7 @@
         <line x1="37" y1="24" x2="45" y2="24" stroke-width="2.6" />
         <line x1="36" y1="30" x2="44" y2="34" stroke-width="2.6" />
       </svg>
+      <span class="light-bar-label" id="lbl-lgt-pos">Parking</span>
     </button>
     <div class="light-bar-divider"></div>
     <button class="light-bar-btn btn-main" id="btn-lgt-main" onclick="toggleLight('main')" title="High Beam">
@@ -204,6 +208,7 @@
         <line x1="25" y1="27" x2="6" y2="27" stroke-width="2.8" />
         <line x1="25" y1="32" x2="6" y2="32" stroke-width="2.8" />
       </svg>
+      <span class="light-bar-label" id="lbl-lgt-main">High beam</span>
     </button>
   </div>
   <!-- UNDER-CAR ROW (2x2 Square Control Buttons: Windows, Sunroof, Trunk, Icon-Only TPMS) -->
@@ -251,39 +256,6 @@
           <circle cx="12" cy="17" r="1" fill="currentColor"/>
         </svg>
       </button>
-    </div>
-  </div>
-
-  <!-- 6b. SMART NAV & RADAR COMPANION WIDGET (Compact Square Pod on Right - 100% Borderless & Seamless) -->
-  <div class="hud nav-radar-widget interactive" id="nav-radar-widget" onclick="cycleNavRadarDemo()" title="Smart Nav & Speedcam Assistant (Tap to switch mode / Long tap to open app)">
-    <!-- Top: Dynamic Visual Badge (Speed Sign / Nav Arrow) -->
-    <div class="nr-badge-container">
-      <!-- Radarbot Speed Limit Sign (Active Alert Mode) -->
-      <div class="nr-speed-sign" id="nr-speed-sign">
-        <span class="nr-speed-val" id="nr-speed-val">90</span>
-        <span class="nr-speed-unit">KM/H</span>
-      </div>
-      <!-- Google Maps Directional Arrow -->
-      <div class="nr-nav-arrow-sign" id="nr-nav-arrow-sign">
-        <svg viewBox="0 0 24 24">
-          <path d="M9 4h6a3 3 0 0 1 3 3v13M14 9l4-5 4 5"/>
-        </svg>
-      </div>
-    </div>
-
-    <!-- Center: Instruction Metadata -->
-    <div class="nr-meta-col">
-      <div class="nr-header-line">
-        <span class="nr-live-dot" id="nr-live-dot"></span>
-        <span class="nr-brand-label" id="nr-brand-label">RADARBOT</span>
-      </div>
-      <div class="nr-title" id="nr-title">&#1585;&#1575;&#1583;&#1575;&#1585; &#1605;&#1578;&#1582;&#1585;&#1603; 90</div>
-    </div>
-
-    <!-- Bottom: Countdown Distance Pill -->
-    <div class="nr-gauge-row" id="nr-gauge-row">
-      <span class="nr-dist-val" id="nr-dist-val">100m</span>
-      <span class="nr-tag-end" id="nr-tag-end">&#1578;&#1607;&#1583;&#1610;&#1574;&#1577;</span>
     </div>
   </div>
 
@@ -373,7 +345,7 @@
         <div class="modal-title" id="quick-app-modal-title">Choose Application</div>
       </div>
       <div class="quick-app-search-wrap">
-        <input type="search" id="quick-app-search-input" class="quick-app-search-input" placeholder="" autocomplete="off" inputmode="search" />
+        <input type="search" id="quick-app-search-input" class="quick-app-search-input" placeholder="" data-i18n-placeholder="quick-search-ph" autocomplete="off" inputmode="search" />
       </div>
       <div class="quick-app-picker-grid" id="quick-app-picker-grid">
       </div>
@@ -404,7 +376,9 @@
     <div class="modal-box ltr-mode" id="modal-box-inner" onclick="event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title" id="m-title">Settings</div>
-        <div class="settings-header-actions"></div>
+        <div class="settings-header-actions">
+          <button type="button" class="settings-lang-cycle-btn" id="btn-lang-cycle" onclick="cycleLanguage()" data-i18n-title="lang_cycle_title" data-i18n-aria="lang_cycle_title" aria-label="Switch language"><span class="settings-lang-cycle-globe" aria-hidden="true">🌐</span><span id="btn-lang-cycle-label">English</span></button>
+        </div>
       </div>
 
       <!-- WINDOWS 11 FLUENT 5-SECTION SETTINGS LAYOUT -->
@@ -422,6 +396,14 @@
             <svg class="tab-icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span id="tab-lbl-alerts">Safety &amp; Alerts</span>
           </button>
+          <button class="settings-tab-btn" id="tab-btn-sc360" onclick="switchSettingsTab('sc360')">
+            <svg class="tab-icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            <span id="tab-lbl-sc360">Smart 360 Control</span>
+          </button>
+          <button class="settings-tab-btn" id="tab-btn-doorlock" onclick="switchSettingsTab('doorlock')">
+            <svg class="tab-icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+            <span id="tab-lbl-doorlock">Smart Lock Control</span>
+          </button>
           <button class="settings-tab-btn" id="tab-btn-system" onclick="switchSettingsTab('system')">
             <svg class="tab-icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
             <span id="tab-lbl-system">System &amp; RAM</span>
@@ -431,19 +413,6 @@
             <span id="tab-lbl-support">Updates &amp; Backup</span>
           </button>
 
-          <div class="win11-rail-spacer"></div>
-
-          <div class="win11-rail-save">
-            <button class="settings-save-btn" id="btn-save-settings" onclick="saveAllSettings()" title="Save Settings">
-              <svg class="save-icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-                <polyline points="17 21 17 13 7 13 7 21"></polyline>
-                <polyline points="7 3 7 8 15 8"></polyline>
-              </svg>
-              <span id="lbl-save-settings">Save Settings</span>
-            </button>
-            <div id="save-toast-msg" class="save-toast-msg"></div>
-          </div>
         </div>
 
         <div class="win11-settings-content">
@@ -454,16 +423,16 @@
               <div class="vehicle-opt-block">
                 <div class="modal-sec-title" id="m-sec-color">Vehicle Paint Color</div>
                 <div class="swatches-row">
-                  <div class="color-dot active" style="background: radial-gradient(circle at 32% 32%, #ffffff 0%, #faf6eb 58%, #dbeafe 100%);" title="Pearl White" onclick="setCarColor('#ffffff', this)"></div>
-                  <div class="color-dot" style="background: #9ca3af;" title="Light Grey" onclick="setCarColor('#9ca3af', this)"></div>
-                  <div class="color-dot" style="background: #4b5563;" title="Dark Grey" onclick="setCarColor('#4b5563', this)"></div>
-                  <div class="color-dot" style="background: #0a0a0a;" title="Pure Glossy Black" onclick="setCarColor('#0a0a0a', this)"></div>
+                  <div class="color-dot active" style="background: radial-gradient(circle at 32% 32%, #ffffff 0%, #faf6eb 58%, #dbeafe 100%);" title="Pearl White" data-i18n-title="color-pearl-white" onclick="setCarColor('#ffffff', this)"></div>
+                  <div class="color-dot" style="background: #9ca3af;" title="Light Grey" data-i18n-title="color-light-grey" onclick="setCarColor('#9ca3af', this)"></div>
+                  <div class="color-dot" style="background: #4b5563;" title="Dark Grey" data-i18n-title="color-dark-grey" onclick="setCarColor('#4b5563', this)"></div>
+                  <div class="color-dot" style="background: #0a0a0a;" title="Pure Glossy Black" data-i18n-title="color-glossy-black" onclick="setCarColor('#0a0a0a', this)"></div>
                 </div>
               </div>
 
               <div class="vehicle-opt-block">
                 <div class="modal-sec-title" id="m-sec-roof">Roof Color</div>
-                <div style="display: flex; gap: 12px; width: 100%;">
+                <div class="settings-btn-row">
                   <button class="settings-btn active" id="roof-btn-black" style="flex: 1;" onclick="setRoofOption('black')">Two Tone</button>
                   <button class="settings-btn" id="roof-btn-body" style="flex: 1;" onclick="setRoofOption('body')">One Tone</button>
                 </div>
@@ -471,7 +440,7 @@
 
               <div class="vehicle-opt-block">
                 <div class="modal-sec-title" id="m-sec-seat">Seat Upholstery Color</div>
-                <div style="display: flex; gap: 12px; width: 100%;">
+                <div class="settings-btn-row">
                   <button class="settings-btn active" id="seat-btn-sport" style="flex: 1; font-weight: 700;" onclick="setSeatOption('sport')">Sport Multi</button>
                   <button class="settings-btn" id="seat-btn-black" style="flex: 1; font-weight: 700;" onclick="setSeatOption('black')">All Black</button>
                   <button class="settings-btn" id="seat-btn-yellow" style="flex: 1; font-weight: 700;" onclick="setSeatOption('yellow')">Sport Yellow</button>
@@ -480,7 +449,7 @@
 
               <div class="vehicle-opt-block">
                 <div class="modal-sec-title" id="m-sec-lip">Front Bumper Lip Accent</div>
-                <div style="display: flex; gap: 12px; width: 100%;">
+                <div class="settings-btn-row">
                   <button class="settings-btn active" id="lip-btn-orange" style="flex: 1; font-weight: 800;" onclick="setLipOption('orange')">Advance</button>
                   <button class="settings-btn" id="lip-btn-yellow" style="flex: 1; font-weight: 800;" onclick="setLipOption('yellow')">Sport</button>
                 </div>
@@ -519,7 +488,7 @@
 
             <!-- 3D MODEL SCREEN BACKDROP (Gradient Light / Dark / Auto + 11 Tints) -->
             <div class="lock-control-card win11-stack-card win11-expander">
-              <div class="win11-expander-head" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%;">
+              <div class="win11-expander-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; width: 100%;">
                 <div class="lock-info-col">
                   <span class="toggle-label" id="lbl-bg-3d">3D Car Background</span>
                   <span class="lock-can-stat" id="desc-bg-3d">Black or White ambient gradient synced with car headlights</span>
@@ -539,7 +508,7 @@
 
             <!-- WIDGET PAGES BACKDROP (Same as 3D / Light / Dark / Auto + 11 Tints / Device Image) -->
             <div class="lock-control-card win11-stack-card win11-expander">
-              <div class="win11-expander-head" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%;">
+              <div class="win11-expander-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; width: 100%;">
                 <div class="lock-info-col">
                   <span class="toggle-label" id="lbl-bg-wp">Widget Pages Background</span>
                   <span class="lock-can-stat" id="desc-bg-wp">Customize separately from the 3D screen or pick an image wallpaper</span>
@@ -558,7 +527,7 @@
                 <div class="bg-tints-row" id="wpbg-tints-row" style="display: none;"></div>
                 <div class="wpbg-image-row" id="wpbg-image-row" style="display: none;">
                   <span class="lock-can-stat wpbg-image-status" id="wpbg-image-status">No image selected</span>
-                  <div style="display: flex; gap: 10px; align-items: center;">
+                  <div class="settings-inline-actions">
                     <button type="button" class="settings-btn win11-accent-btn" id="btn-wpbg-pick" onclick="pickWidgetWallpaperFromSettings()">Choose Image</button>
                     <button type="button" class="settings-btn" id="btn-wpbg-clear" onclick="clearWidgetWallpaperFromSettings()">Remove</button>
                   </div>
@@ -567,14 +536,8 @@
             </div>
 
             <div class="lock-control-card win11-stack-card">
-              <div class="modal-sec-title" id="m-sec-lang">Language</div>
-              <div style="display: flex; gap: 12px; width: 100%;">
-                <button class="settings-btn active" id="lang-en" style="flex: 1;" onclick="setLanguage('en')">English</button>
-                <button class="settings-btn" id="lang-ar" style="flex: 1;" onclick="setLanguage('ar')">العربية</button>
-                <button class="settings-btn" id="lang-ru" style="flex: 1;" onclick="setLanguage('ru')">Русский</button>
-              </div>
-              <div class="modal-sec-title" id="m-sec-num-format" style="margin-top: 10px;">Number Format (الأرقام)</div>
-              <div style="display: flex; gap: 12px; width: 100%;">
+              <div class="modal-sec-title" id="m-sec-num-format">Number Format (الأرقام)</div>
+              <div class="settings-btn-row">
                 <button class="settings-btn active" id="num-fmt-western" style="flex: 1;" onclick="setNumberFormat('western')">1, 2, 3</button>
                 <button class="settings-btn" id="num-fmt-eastern" style="flex: 1;" onclick="setNumberFormat('eastern')">١، ٢، ٣</button>
               </div>
@@ -725,7 +688,18 @@
               </div>
             </div>
             <div class="lock-control-card">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; width: 100%;">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-mode-source">MODE Button Cycles Titan Sources</span>
+                  <span class="lock-can-stat" id="desc-mode-source">A short press opens the five-source dial and moves the needle visually on every press; the actual audio switch happens two seconds after the last press. Works as long as Titan Launcher is running, even in the background. Long press is unchanged (force restart), and fully closing Titan Launcher restores the stock MODE behavior.</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-mode-source" onchange="onModeSourceToggle(this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+            <div class="lock-control-card">
+              <div class="settings-overlay-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; width: 100%;">
                 <div class="lock-info-col">
                   <span class="toggle-label" id="lbl-overlay-perm">Safety Alerts over Other Apps</span>
                   <span class="lock-can-stat" id="desc-overlay-perm">Show speed, fuel and tyre alerts above navigation, music and other apps</span>
@@ -738,6 +712,113 @@
             </div>
           </div>
 
+          <!-- PANE: SMART 360 (CAMERA / MEDIA / STEERING) -->
+          <div class="settings-tab-pane" id="tab-pane-sc360">
+            <div class="lock-control-card" id="sc360-card-open-below">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-sc360-open-below">Open camera below</span>
+                  <span class="lock-can-stat" id="desc-sc360-open-below">Open 360° camera below this speed (km/h)</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-sc360-open-below" onchange="onSc360OpenBelowChanged(this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+              <div class="settings-num-row" id="sc360-open-below-row">
+                <button type="button" class="sc360-step-btn" onclick="stepSc360Threshold('sc360-open-below', -1)" aria-label="Decrease" data-i18n-aria="aria-decrease">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+                </button>
+                <input type="number" class="text-input-field" id="sc360-open-below" value="5" min="1" max="40" step="1" inputmode="numeric" onchange="updateSc360OpenBelow(this.value)">
+                <button type="button" class="sc360-step-btn" onclick="stepSc360Threshold('sc360-open-below', 1)" aria-label="Increase" data-i18n-aria="aria-increase">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="18" y2="12"></line><line x1="12" y1="6" x2="12" y2="18"></line></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="lock-control-card" id="sc360-card-close-above">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-sc360-close-above">Close camera above</span>
+                  <span class="lock-can-stat" id="desc-sc360-close-above">Close 360° camera above this speed (km/h)</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-sc360-close-above" onchange="onSc360CloseAboveChanged(this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+              <div class="settings-num-row" id="sc360-close-above-row">
+                <button type="button" class="sc360-step-btn" onclick="stepSc360Threshold('sc360-close-above', -1)" aria-label="Decrease" data-i18n-aria="aria-decrease">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+                </button>
+                <input type="number" class="text-input-field" id="sc360-close-above" value="15" min="1" max="40" step="1" inputmode="numeric" onchange="updateSc360CloseAbove(this.value)">
+                <button type="button" class="sc360-step-btn" onclick="stepSc360Threshold('sc360-close-above', 1)" aria-label="Increase" data-i18n-aria="aria-increase">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="18" y2="12"></line><line x1="12" y1="6" x2="12" y2="18"></line></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="lock-control-card" id="sc360-card-media">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-sc360-media">Keep media playing in reverse</span>
+                  <span class="lock-can-stat" id="desc-sc360-media">Media audio during reverse</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-sc360-media" onchange="onSc360MediaChanged(this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="lock-control-card" id="sc360-card-steer">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-sc360-steer">Steering Wheel Camera</span>
+                  <span class="lock-can-stat" id="desc-sc360-steer">Enable the steering wheel camera</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-sc360-steer" onchange="onSc360SteerChanged(this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANE: DOOR LOCK & COMFORT -->
+          <div class="settings-tab-pane" id="tab-pane-doorlock">
+            <div class="lock-control-card">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-dl-1">Lock doors while driving (10 km/h)</span>
+                  <span class="lock-can-stat" id="desc-dl-1">Lock doors while driving above 10 km/h</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-dl-1" onchange="onDlOptionChanged(1, this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="lock-control-card">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-dl-2">Walk-away locking</span>
+                  <span class="lock-can-stat" id="desc-dl-2">Lock doors when the driver walks away</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-dl-2" onchange="onDlOptionChanged(2, this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="lock-control-card">
+              <div class="settings-opt-head">
+                <div class="lock-info-col">
+                  <span class="toggle-label" id="lbl-dl-3">Auto park activation / unlock on engine off</span>
+                  <span class="lock-can-stat" id="desc-dl-3">Automatic unlock when the engine is switched off</span>
+                </div>
+                <div class="lock-action-wrap">
+                  <label class="switch"><input type="checkbox" id="chk-dl-3" onchange="onDlOptionChanged(3, this.checked)"><span class="slider-toggle"></span></label>
+                </div>
+              </div>
+            </div>
+          </div>
           <!-- PANE 4: SYSTEM, TIME & RAM PERFORMANCE -->
           <div class="settings-tab-pane" id="tab-pane-system">
             <div class="lock-control-card win11-stack-card">
@@ -806,7 +887,7 @@
                 <span class="toggle-label" id="lbl-check-updates">Check for Updates</span>
                 <span class="lock-can-stat" id="desc-check-updates">Check GitHub Releases for new APK versions</span>
               </div>
-              <div class="lock-action-wrap" style="gap: 10px;">
+              <div class="lock-action-wrap">
                 <span class="version-badge" id="lbl-current-version"></span>
                 <button class="settings-btn win11-accent-btn" id="btn-check-updates" onclick="triggerManualUpdateCheck()">Check Now</button>
               </div>
@@ -817,7 +898,7 @@
                 <span class="toggle-label" id="lbl-settings-backup">Back Up &amp; Restore Settings</span>
                 <span class="lock-can-stat" id="desc-settings-backup">Save your launcher settings to a USB stick or a file, and load them back</span>
               </div>
-              <div class="lock-action-wrap" style="gap: 8px;">
+              <div class="lock-action-wrap compact-gap">
                 <button class="settings-btn" id="btn-settings-backup" style="white-space: nowrap;" onclick="backupLauncherSettings()">Back Up</button>
                 <button class="settings-btn" id="btn-settings-restore" style="white-space: nowrap;" onclick="restoreLauncherSettings()">Restore</button>
               </div>
@@ -839,7 +920,7 @@
                 <span class="lock-can-stat" id="desc-diag-title">A technical report will be sent to the developer by email.</span>
               </div>
               <textarea class="text-input-field" id="diag-note" rows="3" maxlength="1500" dir="auto" placeholder="Type your problem description here..." style="resize: none; min-height: 64px; width: 100%; box-sizing: border-box;"></textarea>
-              <div class="diag-settings-actions" style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <div class="diag-settings-actions" style="display: flex; flex-wrap: wrap;">
                 <button class="settings-btn win11-accent-btn" id="btn-diag-send" onclick="openDiagnosticsReview()">Send Report</button>
                 <button class="settings-btn" id="btn-diag-privacy" onclick="openPrivacyPolicy()">Privacy</button>
               </div>
@@ -963,21 +1044,21 @@
       <div class="credits-header">
         <div class="credits-header-left">
           <span class="credits-badge-i">i</span>
-          <span class="credits-heading">Titan Cockpit Launcher</span>
+          <span class="credits-heading">Titan Launcher</span>
         </div>
       </div>
       <div class="credits-body">
-        <div class="credits-author">created by Dr. Saed</div>
-        <div class="credits-contact">for more info contact me at <span class="credits-email">saedmagdysms@gmail.com</span></div>
+        <div class="credits-author" id="credits-author">Created by Dr. Saed</div>
+        <div class="credits-contact"><span id="credits-contact-prefix">for more info contact me at</span> <span class="credits-email">saedmagdysms@gmail.com</span></div>
         
         <!-- DONATION & SUPPORT SECTION -->
         <div class="credits-donate-section">
           <div class="credits-donate-qr-wrap">
-            <img src="donate_qr.png" alt="Donate QR" class="credits-donate-qr">
+            <img src="donate_qr.png" alt="Donate QR" id="credits-qr" data-i18n-alt="credits-qr-alt" class="credits-donate-qr">
           </div>
           <div class="credits-donate-info">
             <div class="credits-donate-title" id="lbl-donate-title">☕ لدعم استمرار وتطوير البرنامج</div>
-            <div class="credits-donate-desc" id="lbl-donate-desc">امسح الرمز بكاميرا الموبايل للدعم عبر Buy Me a Coffee أو InstaPay</div>
+            <div class="credits-donate-desc" id="lbl-donate-desc">امسح الرمز بكاميرا الموبايل للدعم عبر PayPal أو InstaPay</div>
           </div>
         </div>
       </div>
@@ -1051,7 +1132,8 @@
           onpointerdown="handleConnTilePointerDown('cellular', event)"
           onpointerup="handleConnTilePointerUp('cellular', event)"
           onpointerleave="handleConnTilePointerCancel('cellular', event)"
-          title="Cellular Network">
+          title="Cellular Network"
+          aria-label="Cellular Network">
           <div class="conn-charge-aura"></div>
           <svg class="conn-icon-svg conn-icon-cellular" viewBox="0 0 24 24" fill="currentColor">
             <rect class="conn-shape" x="2" y="16" width="3.2" height="6" rx="1" />
@@ -1067,7 +1149,8 @@
           onpointerdown="handleConnTilePointerDown('bluetooth', event)"
           onpointerup="handleConnTilePointerUp('bluetooth', event)"
           onpointerleave="handleConnTilePointerCancel('bluetooth', event)"
-          title="Bluetooth">
+          title="Bluetooth"
+          aria-label="Bluetooth">
           <div class="conn-charge-aura"></div>
           <svg class="conn-icon-svg conn-icon-bluetooth" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path class="conn-shape" d="M 6.5 6.5 L 17.5 17.5 L 12 23 L 12 1 L 17.5 6.5 L 6.5 17.5" />
@@ -1080,7 +1163,8 @@
           onpointerdown="handleConnTilePointerDown('wifi', event)"
           onpointerup="handleConnTilePointerUp('wifi', event)"
           onpointerleave="handleConnTilePointerCancel('wifi', event)"
-          title="Wi-Fi">
+          title="Wi-Fi"
+          aria-label="Wi-Fi">
           <div class="conn-charge-aura"></div>
           <svg class="conn-icon-svg conn-icon-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path class="conn-shape" d="M 1.5 8.5 C 7.5 3 16.5 3 22.5 8.5" />

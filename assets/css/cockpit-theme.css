@@ -50,6 +50,8 @@
       padding: 0;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
     }
     #cockpit-viewport {
       position: absolute;
@@ -234,7 +236,9 @@
     .statusbar-date {
       display: flex;
       align-items: center;
-      gap: 28px;
+      /* NOTE: no flex `gap` here. The car's Android WebView is Chrome 73,
+         which ignores flex gap (needs Chrome 84+). The 28px spacing is
+         folded into the icon/weather margins below instead. */
       font-size: 20px;
       font-weight: 600;
       color: #e2e8f0;
@@ -262,7 +266,8 @@
     .sb-date-icon {
       width: 23px;
       height: 23px;
-      margin-right: 12px;
+      /* Icon-to-date spacing (folded margin; no flex gap on Chrome 73). */
+      margin-right: 18px;
       color: #93c5fd;
       stroke: currentColor;
       fill: none;
@@ -314,8 +319,7 @@
     body.widgets-page-active #app-dock,
     body.widgets-page-active #shinewave-card-container,
     body.widgets-page-active #wxcard,
-    body.widgets-page-active #swcard,
-    body.widgets-page-active #nav-radar-widget {
+    body.widgets-page-active #swcard {
       display: none !important;
       visibility: hidden !important;
       opacity: 0 !important;
@@ -331,8 +335,11 @@
     .statusbar-indicators {
       display: flex;
       align-items: center;
-      gap: 20px;
+      /* Chrome 73 (car WebView) ignores flex gap; use margins instead. */
       pointer-events: auto;
+    }
+    .statusbar-indicators > .sb-indicator-btn + .sb-indicator-btn {
+      margin-inline-start: 26px;
     }
     .sb-indicator-btn {
       display: flex;
@@ -346,6 +353,13 @@
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
+    }
+    /* Larger invisible touch area (about 64x62 px) around each 38 px icon,
+       so the icons are easier to hit while driving. The icons look the same. */
+    .sb-indicator-btn::after {
+      content: '';
+      position: absolute;
+      inset: -12px -13px;
     }
     .sb-indicator-btn:active {
       transform: scale(0.85);
@@ -1081,6 +1095,35 @@
     .light-bar-btn:active {
       transform: scale(0.92);
     }
+    /* Short name under each light icon (Hazard, Fog, Low beam, ...), so the
+       similar-looking icons can be told apart at a glance. */
+    /* Same style as the HUD labels (e.g. "OUTSIDE"). Absolutely positioned
+       under the icon so the original icon layout and glow are untouched. */
+    .light-bar-label {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: -18px;
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.1;
+      color: #cbd5e1;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+    }
+    html[lang="ar"] .light-bar-label {
+      font-size: 14px;
+      letter-spacing: 0;
+    }
+    .btn-hazard.active .light-bar-label { color: #fca5a5; }
+    .btn-fog.active .light-bar-label { color: #fdba74; }
+    .btn-dipped.active .light-bar-label,
+    .btn-pos.active .light-bar-label { color: #86efac; }
+    .btn-main.active .light-bar-label { color: #93c5fd; }
     .light-bar-svg {
       width: 44px;
       height: 44px;
@@ -1209,6 +1252,14 @@
     #tpms-badge:active, #tpms-badge.instant-active {
       transform: scale(0.92) !important;
     }
+    /* All-windows button while the car is moving: a ring builds up over
+       0.6 s to show the press must be held to open the windows. */
+    #btn-win-toggle.hold-arming {
+      background: rgba(147, 197, 253, 0.20) !important;
+      color: #bae6fd !important;
+      box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.85), 0 0 16px rgba(147, 197, 253, 0.45) !important;
+      transition: box-shadow 0.6s linear, background 0.6s linear !important;
+    }
     .under-car-btn.pulse-active,
     .side-ctrl-btn.pulse-active {
       background: rgba(147, 197, 253, 0.26) !important;
@@ -1263,177 +1314,6 @@
       100% { transform: scale(1.04); box-shadow: 0 0 22px rgba(252, 165, 165, 0.72); }
     }
 
-    /* ========================================================
-       6b. SMART NAV & RADAR COMPANION WIDGET (Compact Square Pod on Right)
-       Google Maps Turn-by-Turn + Radarbot Live Speedcam Alert
-       100% Borderless, Compact Square / Small Rectangle Pod
-       ======================================================== */
-    .nav-radar-widget {
-      display: none !important;
-    }
-    .nav-radar-widget:active {
-      transform: scale(0.95);
-    }
-
-    /* Centered Visual Badge Container */
-    .nr-badge-container {
-      position: relative;
-      width: 58px;
-      height: 58px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto;
-    }
-
-    /* Mode: Radarbot Speed Sign */
-    .nr-speed-sign {
-      width: 56px;
-      height: 56px;
-      border-radius: 50%;
-      background: radial-gradient(circle, #2a050b 35%, #420811 75%, #180306 95%);
-      border: 3px solid #fca5a5;
-      box-shadow: 0 0 18px rgba(252, 165, 165, 0.75), inset 0 0 10px rgba(252, 165, 165, 0.4);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      animation: nrRadarPulse 1.2s infinite alternate ease-in-out;
-    }
-    .nr-speed-val {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 21px;
-      font-weight: 900;
-      color: #ffffff;
-      line-height: 1;
-      letter-spacing: -0.5px;
-      text-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
-    }
-    .nr-speed-unit {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 8px;
-      font-weight: 800;
-      color: #fca5a5;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-top: 1px;
-    }
-
-    /* Mode: Navigation Arrow */
-    .nr-nav-arrow-sign {
-      display: none;
-      width: 56px;
-      height: 56px;
-      border-radius: 50%;
-      background: radial-gradient(circle, #061e28 35%, #0a2d3b 75%, #031219 95%);
-      border: 2.5px solid #93c5fd;
-      box-shadow: 0 0 18px rgba(147, 197, 253, 0.6), inset 0 0 8px rgba(147, 197, 253, 0.3);
-      align-items: center;
-      justify-content: center;
-    }
-    .nr-nav-arrow-sign svg {
-      width: 28px;
-      height: 28px;
-      fill: none;
-      stroke: #93c5fd;
-      stroke-width: 2.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      filter: drop-shadow(0 0 6px #93c5fd);
-    }
-
-    /* Meta Instruction Info */
-    .nr-meta-col {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      width: 100%;
-    }
-    .nr-header-line {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-    }
-    .nr-live-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #fca5a5;
-      box-shadow: 0 0 8px #fca5a5;
-      animation: nrDotBlink 1.2s infinite ease-in-out;
-    }
-    .nr-brand-label {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 8.5px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      color: #fca5a5;
-      text-transform: uppercase;
-    }
-    .nr-title {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-      color: #ffffff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
-      direction: rtl;
-      max-width: 130px;
-    }
-    .nr-sub {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 11px;
-      font-weight: 600;
-      color: #86efac;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      direction: rtl;
-      max-width: 130px;
-    }
-
-    /* Bottom Distance Countdown Pill */
-    .nr-gauge-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      width: 100%;
-      padding: 2px 6px;
-      border-radius: 10px;
-      background: rgba(252, 165, 165, 0.12);
-      border: 1px solid rgba(252, 165, 165, 0.3);
-    }
-    .nr-dist-val {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 11px;
-      font-weight: 900;
-      color: #fca5a5;
-      font-variant-numeric: tabular-nums;
-      text-shadow: 0 0 6px rgba(252, 165, 165, 0.6);
-    }
-    .nr-tag-end {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
-      font-size: 8.5px;
-      font-weight: 800;
-      color: rgba(255, 255, 255, 0.8);
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-    }
-
-    @keyframes nrRadarPulse {
-      0% { transform: scale(0.96); box-shadow: 0 0 12px rgba(252, 165, 165, 0.5); }
-      100% { transform: scale(1.04); box-shadow: 0 0 24px rgba(252, 165, 165, 0.9); }
-    }
-    @keyframes nrDotBlink {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.3; transform: scale(0.7); }
-    }
 
     /* 8 & 9. OEM AUTOMOTIVE DOCK BAR REMOVED */
 
@@ -1543,6 +1423,28 @@
       align-items: center;
       gap: 14px;
     }
+    .settings-lang-cycle-btn {
+      min-width: 116px;
+      height: 42px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid var(--w-border, rgba(255,255,255,0.18));
+      background: var(--w-card, rgba(255,255,255,0.06));
+      color: var(--w-text, #ffffff);
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      white-space: nowrap;
+    }
+    .settings-lang-cycle-btn:active { transform: scale(0.96); }
+    /* Explicit margin too: Chrome 73 on the car ignores flex gap. */
+    .settings-lang-cycle-globe { font-size: 17px; line-height: 1; margin-inline-end: 12px; }
+    #settings-modal .modal-header { touch-action: none; }
     .settings-info-i-btn {
       width: 40px;
       height: 40px;
@@ -1732,6 +1634,7 @@
     #settings-modal .modal-sec-title {
       font-size: 22px !important;
       font-weight: 600 !important;
+      line-height: 1.3 !important;
       color: var(--w-text) !important;
       margin-top: 4px !important;
       margin-bottom: 6px !important;
@@ -1768,8 +1671,10 @@
       box-shadow: none !important;
     }
     #settings-modal #btn-set-default-launcher {
-      height: 48px !important;
+      height: auto !important;
+      min-height: 48px !important;
       font-size: 19px !important;
+      line-height: 1.25 !important;
       padding: 8px 20px !important;
     }
     #settings-modal .lock-control-card {
@@ -1795,6 +1700,14 @@
       opacity: 1 !important;
       line-height: 1.4 !important;
       margin-top: 3px !important;
+    }
+    /* Arabic descenders sit below the Latin line box; give clipped
+       labels/descriptions bottom room so glyph tails are never cut. */
+    #settings-modal .modal-box.rtl-mode .toggle-label {
+      padding-bottom: 6px !important;
+    }
+    #settings-modal .modal-box.rtl-mode .lock-can-stat:not(.titan-expander-summary) {
+      padding-bottom: 5px !important;
     }
     #settings-modal .switch {
       width: 53px !important;
@@ -1941,6 +1854,11 @@
       justify-content: center;
       overflow: hidden;
       animation: sunroofCardPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      /* Follow the launcher language: Open first on the left in English and
+         Russian, Open first on the right in Arabic. */
+      direction: ltr !important;
+    }
+    html[lang='ar'] .sunroof-floating-card {
       direction: rtl !important;
     }
     .sunroof-floating-card::before {
@@ -3570,7 +3488,8 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
       left: 0 !important;
       width: 100% !important;
       height: 100% !important;
-      display: flex;
+      /* Visibility is controlled by openSettings()/closeSettings() through the
+         inline display value; the base .modal-overlay rule keeps it hidden. */
       flex-direction: column;
       align-items: center;
       justify-content: flex-start;
@@ -4801,6 +4720,16 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     }
     #settings-modal #btn-save-settings.saved-success #lbl-save-settings { color: #FFFFFF !important; }
     .win11-rail-save .save-toast-msg { }
+    /* Same style as the Settings descriptions. */
+    #settings-modal .win11-autosave-note {
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', sans-serif;
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.35;
+      color: var(--w-text-sub);
+      text-align: center;
+      padding: 8px 4px;
+    }
     /* ===================== e20027/e20028/e20031/e20032 ===================== */
     /* e20027 main titles >= side titles + no overlap */
     #settings-modal .modal-title { font-size: 34px !important; line-height: 1.15 !important; white-space: normal !important; }
@@ -5537,20 +5466,21 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
       background: rgba(0, 0, 0, 0.12) !important;
       align-items: flex-start !important;
       justify-content: center !important;
-      padding: 100px 20px 20px 20px !important;
+      /* Below the clock and the light buttons, so both stay visible. */
+      padding: 256px 20px 20px 20px !important;
       box-sizing: border-box !important;
     }
     #fuel-warn-box.fuel-warn-box {
       width: auto !important;
-      min-width: 340px !important;
+      min-width: 440px !important;
       max-width: 720px !important;
       min-height: 0 !important;
       height: auto !important;
-      padding: 12px 18px !important;
+      padding: 16px 22px !important;
       border-radius: 16px !important;
       display: flex !important;
       flex-direction: column !important;
-      gap: 6px !important;
+      gap: 8px !important;
       text-align: start !important;
       box-sizing: border-box !important;
       animation: wDiagFadeIn 150ms ease-out !important;
@@ -5572,13 +5502,13 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
       order: -1 !important;
     }
     .fuel-warn-icon-badge {
-      width: 32px;
-      height: 32px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 17px;
+      font-size: 21px;
       flex-shrink: 0;
       background: rgba(245, 158, 11, 0.18);
       color: #F59E0B;
@@ -5592,7 +5522,7 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     #fuel-warn-box .fuel-warn-title {
       flex: 1 1 auto !important;
       width: auto !important;
-      font-size: 17px !important;
+      font-size: 23px !important;
       font-weight: 800 !important;
       line-height: 1.2 !important;
       margin: 0 !important;
@@ -5616,7 +5546,7 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
       flex: 0 0 auto;
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 14px;
+      font-size: 17px;
       font-weight: 800;
       white-space: nowrap;
       background: rgba(245, 158, 11, 0.16);
@@ -5630,18 +5560,18 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
       display: none;
     }
     #fuel-warn-box .fuel-warn-msg {
-      font-size: 13.5px !important;
+      font-size: 19px !important;
       font-weight: 600 !important;
       line-height: 1.35 !important;
       color: var(--w-text-sub) !important;
       margin: 0 !important;
-      text-align: start !important;
+      text-align: center !important;
       order: 0 !important;
     }
     #fuel-warn-box .fuel-warn-actions {
       display: flex !important;
       flex-direction: row !important;
-      justify-content: flex-end !important;
+      justify-content: center !important;
       gap: 10px !important;
       width: 100% !important;
       margin-top: 4px !important;
@@ -5649,10 +5579,10 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     }
     #fuel-warn-box .fuel-warn-actions button {
       flex: 0 1 auto !important;
-      min-width: 108px !important;
-      min-height: 38px !important;
-      padding: 6px 16px !important;
-      font-size: 13.5px !important;
+      min-width: 128px !important;
+      min-height: 56px !important;
+      padding: 8px 20px !important;
+      font-size: 17px !important;
       font-weight: 700 !important;
       border-radius: 10px !important;
       margin: 0 !important;
@@ -5895,3 +5825,360 @@ html, body, button, input, select, textarea, .hud, .modal-box { font-family: 'Pl
     #weather-forecast-modal .weather-day-row {
       padding: 8px 14px !important;
     }
+
+    /* ========================================================
+       UI REVIEW FIXES — v3.0.2
+       Main screen polish approved from the car screenshots.
+       ======================================================== */
+
+    /* 1. Weather chip: bigger inline gap toward the centre.
+       It stays in the date row (not absolutely centred) so it is
+       safe for Arabic / Russian dates of any length. 44px touch. */
+    .sb-weather {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      /* 128px + the row's former 28px flex gap. Folding the gap into the
+         margin keeps the approved sim position on Chrome 73, where flex
+         gap is unsupported. */
+      margin-inline-start: 156px;
+    }
+
+    /* 2. Clock fills the gap between the weather row and the light bar. */
+    .clock-digits {
+      font-size: 92px;
+    }
+
+    /* 3. Telemetry: units stay close to the value, while the value
+       column reserves room for changing digits and keeps units aligned. */
+    .tele-grid-row {
+      grid-template-columns: 46px 84px 1fr;
+    }
+    .telemetry-card-left .tele-col-mid {
+      justify-content: flex-end;
+      padding-right: 6px;
+    }
+
+    /* 4. Light bar: brighter idle icons. The hazard keeps the same
+       shape and the same white colour as the rest when off; only its
+       active state turns red. */
+    .light-bar-svg {
+      color: #dbe7f5;
+      opacity: 1;
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.9));
+    }
+    .btn-hazard.active .light-bar-svg {
+      color: #f87171 !important;
+      filter: drop-shadow(0 0 14px rgba(248, 113, 113, 0.9)) brightness(1.12);
+    }
+
+    /* 5. Settings gear follows the live Windows 11 accent. */
+    .sb-indicator-btn#sb-indicator-settings .sb-icon-settings {
+      color: var(--w-accent, #4CC2FF) !important;
+      stroke: var(--w-accent, #4CC2FF) !important;
+    }
+
+    /* 6. Media play button follows the same live accent. */
+    #swcard .swcard-btn.main {
+      background: var(--w-accent, #4CC2FF) !important;
+      color: var(--w-accent-text, #06212c) !important;
+      box-shadow: 0 0 18px var(--w-accent-soft, rgba(76, 194, 255, 0.35)),
+                  0 6px 18px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* ========================================================
+       SETTINGS — CHROME 73 (CAR WEBVIEW) FLEX-GAP FALLBACK
+       Chrome 73 silently ignores flexbox `gap`. Each settings
+       flex row/column below uses an equivalent margin instead,
+       and its own gap is zeroed so modern simulators do not
+       double the spacing. Grid gaps (app picker, etc.) already
+       work on Chrome 73 and are left untouched.
+       ======================================================== */
+
+    /* Dialog shell: header -> body, rail -> content */
+    #settings-modal .modal-box { gap: 0 !important; }
+    #settings-modal .modal-box > .modal-header + .win11-settings-body { margin-top: 6px; }
+
+    #settings-modal .win11-settings-body { gap: 0 !important; }
+    #settings-modal .win11-settings-body > .win11-settings-content { margin-left: 18px; }
+
+    #settings-modal .win11-settings-rail { gap: 0 !important; }
+    #settings-modal .win11-settings-rail > * + * { margin-top: 8px; }
+    #settings-modal .win11-rail-save { gap: 0 !important; }
+    #settings-modal .win11-rail-save > * + * { margin-top: 8px; }
+
+    /* Rail item icon <-> label, and Save button icon <-> label */
+    #settings-modal .win11-settings-rail .settings-tab-btn { gap: 0 !important; }
+    #settings-modal .win11-settings-rail .settings-tab-btn > * + * { margin-inline-start: 12px; }
+    #settings-modal #btn-save-settings.settings-save-btn { gap: 0 !important; }
+    #settings-modal #btn-save-settings.settings-save-btn > * + * { margin-inline-start: 8px; }
+
+    /* Settings panes: one 14px rhythm between cards */
+    #settings-modal .win11-settings-content .settings-tab-pane { gap: 0 !important; }
+    #settings-modal .win11-settings-content .settings-tab-pane > * + * { margin-top: 14px; }
+
+    /* Card stacks (expanders keep their intentionally zero gap) */
+    #settings-modal .win11-stack-card:not(.win11-expander):not(.vehicle-options-card) { gap: 0 !important; }
+    #settings-modal .win11-stack-card:not(.win11-expander):not(.vehicle-options-card) > * + * { margin-top: 12px; }
+    #settings-modal .vehicle-opt-block { gap: 0 !important; }
+    #settings-modal .vehicle-opt-block > * + * { margin-top: 10px; }
+
+    /* New Smart 360 / Door Lock option cards — switch sits beside the title */
+    #settings-modal .settings-opt-head {
+      display: flex !important;
+      flex-direction: row !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+    #settings-modal .settings-opt-head > .lock-info-col {
+      flex: 1 1 0 !important;
+      width: auto !important;
+      min-width: 0 !important;
+    }
+    #settings-modal .settings-opt-head > .lock-action-wrap {
+      flex: 0 0 auto !important;
+      order: 0 !important;
+      margin-top: 0 !important;
+      margin-left: 0 !important;
+      margin-inline-start: 12px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: flex-end !important;
+    }
+
+    /* Smart 360 threshold stepper — hidden until its switch is ON.
+       Chrome 73: margin spacing instead of flex gap. */
+    #settings-modal .settings-num-row {
+      display: none !important;
+      align-items: center !important;
+      width: auto !important;
+      max-width: 100% !important;
+      align-self: flex-start !important;
+      box-sizing: border-box !important;
+      margin-top: 10px !important;
+      direction: ltr !important;
+    }
+    #settings-modal .settings-num-row.is-on {
+      display: flex !important;
+    }
+    #settings-modal .settings-num-row .text-input-field {
+      flex: 0 0 108px !important;
+      width: 108px !important;
+      min-width: 0 !important;
+      margin: 0 8px !important;
+      text-align: center !important;
+      -webkit-appearance: none !important;
+      appearance: none !important;
+    }
+    #settings-modal .settings-num-row .text-input-field::-webkit-inner-spin-button,
+    #settings-modal .settings-num-row .text-input-field::-webkit-outer-spin-button {
+      -webkit-appearance: none !important;
+      margin: 0 !important;
+    }
+    #settings-modal .sc360-step-btn {
+      flex: 0 0 48px !important;
+      width: 48px !important;
+      min-width: 48px !important;
+      height: 56px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 0 !important;
+      border: 1px solid var(--w-border-strong, rgba(255,255,255,0.25)) !important;
+      border-radius: var(--w-radius-card) !important;
+      background: var(--w-ctrl-alt) !important;
+      color: var(--w-text) !important;
+      cursor: pointer !important;
+      touch-action: manipulation !important;
+      -webkit-appearance: none !important;
+      appearance: none !important;
+    }
+    #settings-modal .sc360-step-btn:active {
+      background: var(--w-accent-soft, rgba(76, 194, 255, 0.25)) !important;
+    }
+    #settings-modal .sc360-step-btn svg {
+      width: 24px !important;
+      height: 24px !important;
+      display: block !important;
+    }
+
+    /* Reusable full-width choice rows (vehicle, language, number format) */
+    #settings-modal .settings-btn-row { display: flex !important; width: 100% !important; gap: 0 !important; }
+    #settings-modal .settings-btn-row > * + * { margin-inline-start: 12px; }
+    #settings-modal .settings-btn-row.compact-gap > * + * { margin-inline-start: 10px; }
+    #settings-modal .settings-inline-actions { display: flex !important; align-items: center !important; gap: 0 !important; }
+    #settings-modal .settings-inline-actions > * + * { margin-inline-start: 10px; }
+
+    /* Expander header: title block -> control/chevron */
+    #settings-modal .win11-expander > .win11-expander-head { gap: 0 !important; }
+    #settings-modal .win11-expander > .win11-expander-head > * + * { margin-inline-start: 12px; }
+
+    /* Accent/background expanders: head -> tint row -> direct segment row.
+       These two cards carry a 12px flex gap; replace it so Chrome 73 keeps
+       the tint row spacing and does not pull the cards above/below together. */
+    #settings-modal .win11-expander.win11-stack-card { gap: 0 !important; }
+    #settings-modal .win11-expander.win11-stack-card > .win11-expander-body {
+      margin-top: 12px;
+      margin-bottom: 12px;
+    }
+    /* The closed accordion rule zeroes the hidden body's margins, so put the
+       two 12px gaps on the direct segment row instead: 12 + 12 + 10 = 34px. */
+    #settings-modal .win11-expander.win11-stack-card:not(.open) > .win11-seg-row {
+      margin-top: 34px !important;
+    }
+
+    /* Title/description column and card action cluster */
+    #settings-modal .lock-info-col { gap: 0 !important; }
+    #settings-modal .lock-info-col > * + * { margin-top: 2px; }
+    #settings-modal .lock-action-wrap { gap: 0 !important; }
+    #settings-modal .lock-action-wrap > * + * { margin-inline-start: 10px; }
+    #settings-modal .lock-action-wrap.compact-gap > * + * { margin-inline-start: 8px; }
+
+    /* Segmented choices */
+    #settings-modal .win11-seg-row { gap: 0 !important; }
+    #settings-modal .win11-seg-row > * + * { margin-inline-start: 10px; }
+
+    /* Alert controls */
+    #settings-modal .fuel-warn-levels { gap: 0 !important; }
+    #settings-modal .fuel-warn-levels > * + * { margin-inline-start: 10px; }
+    #settings-modal .fuel-level-stepper { gap: 0 !important; }
+    #settings-modal .fuel-level-stepper > * + * { margin-inline-start: 6px; }
+    #settings-modal .fuel-voice-row { gap: 0 !important; }
+    #settings-modal .fuel-voice-row > * + * { margin-inline-start: 10px; }
+
+    /* Switches and chevrons inherit LTR, so margin-inline-start resolves
+       to the wrong side in RTL. Pin the physical side used by RTL rows. */
+    #settings-modal .modal-box.rtl-mode .fuel-voice-row > .switch {
+      margin-left: 0 !important;
+      margin-right: 10px !important;
+    }
+    #settings-modal .modal-box.rtl-mode .win11-expander > .win11-expander-head > .win11-expander-chev {
+      margin-left: 0 !important;
+      margin-right: 12px !important;
+    }
+    #settings-modal .speed-pill-row { gap: 0 !important; }
+    #settings-modal .speed-pill-row > * + * { margin-inline-start: 10px; }
+
+    /* Speed card stacks in rows: restore the vertical wrap gap the
+       flex container lost on Chrome 73. */
+    #settings-modal .speed-alert-options > .fuel-level-stepper,
+    #settings-modal .speed-alert-options > .speed-cd-row {
+      margin-left: 0 !important;
+      margin-top: 10px;
+    }
+
+    /* Appearance extras */
+    #settings-modal .swatches-row { gap: 0 !important; }
+    #settings-modal .swatches-row > * + * { margin-inline-start: 14px; }
+    #settings-modal .weather-options { gap: 0 !important; }
+    #settings-modal .weather-options > * + * { margin-top: 8px; }
+    #settings-modal .weather-city-row { gap: 0 !important; }
+    #settings-modal .weather-city-row > * + * { margin-inline-start: 10px; }
+    #settings-modal .weather-city-results { gap: 0 !important; }
+    #settings-modal .weather-city-results > * + * { margin-inline-start: 8px; }
+    #settings-modal .wpbg-image-row { gap: 0 !important; }
+    #settings-modal .wpbg-image-row > * + * { margin-inline-start: 12px; }
+
+    /* System -> Offline time pills */
+    #settings-modal #offline-tz-pills-row { gap: 0 !important; }
+    #settings-modal #offline-tz-pills-row > * + * { margin-inline-start: 12px; }
+
+    /* Overlay permission row and diagnostics actions */
+    #settings-modal .settings-overlay-row { gap: 0 !important; }
+    #settings-modal .settings-overlay-row > * + * { margin-inline-start: 10px; }
+    #settings-modal .diag-settings-actions { gap: 0 !important; }
+    #settings-modal .diag-settings-actions > * + * { margin-inline-start: 10px; }
+
+    /* Protected Apps checkbox list opened from Settings */
+    #ram-exclude-modal .ram-exclude-list { gap: 0 !important; }
+    #ram-exclude-modal .ram-exclude-list > * + * { margin-top: 8px; }
+
+    /* ========================================================
+       CHROME 73 (CAR WEBVIEW) FLEX-GAP FALLBACK — CONTINUED
+       TPMS, SUNROOF, WEATHER, TRIP, STUDIO SURFACES
+       Chrome 73 silently ignores flexbox `gap`; mirror the approved
+       gaps with sibling margins. Grid `gap` already works on Chrome 73
+       and is intentionally untouched.
+       ======================================================== */
+
+    /* TPMS modal body: column stack -> margin rhythm (was gap 14px).
+       The footer already carries margin-top 10px, so total rhythm with
+       the last content child stays at 24px as approved. */
+    .tpms-modal-body { gap: 0 !important; }
+    .tpms-modal-body > * + * { margin-top: 14px; }
+
+    /* TPMS status inline row: dot <-> label kept at 9px via margin. */
+    .tpms-status-wrap { gap: 0 !important; }
+    .tpms-status-wrap > * + * { margin-left: 9px; }
+    .rtl-mode .tpms-status-wrap > * + * { margin-left: 0; margin-right: 9px; }
+
+    /* TPMS confirm actions: Sure/Cancel buttons at 20px via margin. */
+    .tpms-confirm-actions { gap: 0 !important; }
+    .tpms-confirm-actions > * + * { margin-left: 20px; }
+    .rtl-mode .tpms-confirm-actions > * + * { margin-left: 0; margin-right: 20px; }
+
+    /* Sunroof action row (hardcoded RTL on car): gap -> margin.
+       First child sits at the inline-end, so the sibling offset uses
+       margin-right on the trailing child. */
+    .sunroof-card-actions { gap: 0 !important; }
+    .sunroof-card-actions > * + * { margin-right: 10px; }
+
+    /* Weather forecast modal: vertical column stacks -> margins. */
+    #weather-forecast-modal .weather-forecast-box { gap: 0 !important; }
+    #weather-forecast-modal .weather-forecast-box > * + * { margin-top: 14px; }
+    #weather-forecast-modal .weather-hero-card { gap: 0 !important; }
+    #weather-forecast-modal .weather-hero-card > * + * { margin-top: 12px; }
+    #weather-forecast-modal .weather-hero-top { gap: 0 !important; }
+    #weather-forecast-modal .weather-hero-top > * + * { margin-left: 14px; }
+    #weather-forecast-modal .weather-hero-now { gap: 0 !important; }
+    #weather-forecast-modal .weather-hero-now > * + * { margin-left: 10px; }
+    #weather-forecast-modal .weather-modal-scroll { gap: 0 !important; }
+    #weather-forecast-modal .weather-modal-scroll > * + * { margin-top: 14px; }
+    #weather-forecast-modal .weather-section { gap: 0 !important; }
+    #weather-forecast-modal .weather-section > * + * { margin-top: 8px; }
+    #weather-forecast-modal .weather-hourly-rail { gap: 0 !important; }
+    #weather-forecast-modal .weather-hourly-rail > * + * { margin-left: 10px; }
+    #weather-forecast-modal .weather-metrics-strip { gap: 0 !important; }
+    #weather-forecast-modal .weather-metrics-strip > * + * { margin-left: 8px; }
+
+    /* Weather forecast content must stay inside the tall scrollable
+       column on the car WebView (Chrome 73 lacks modern min-height:0
+       flex handling on some builds). */
+    #weather-forecast-modal .weather-forecast-box { min-height: 0; }
+    #weather-forecast-modal .weather-modal-scroll { min-height: 0; }
+
+    /* Trip computer: label/value row and action rows -> margins. The
+       price/auto-reset rows wrap on small car viewports, so use margins
+       that survive wrapping. */
+    #trip-modal .trip-row { gap: 0 !important; }
+    #trip-modal .trip-row > * + * { margin-left: 10px; }
+    #trip-modal .trip-price-row { gap: 0 !important; }
+    #trip-modal .trip-price-row > * + * { margin-left: 10px; }
+    #trip-modal .trip-auto-reset-row { gap: 0 !important; }
+    #trip-modal .trip-auto-reset-row > * + * { margin-left: 10px; }
+
+/* ---- Larger touch areas in Settings (easier to hit while driving) ----
+   The switches and colour dots look the same; only the invisible area
+   that reacts to a finger grows. */
+#settings-modal .switch::after,
+.switch::after {
+  content: '';
+  position: absolute;
+  inset: -14px -12px;   /* 44x24 switch -> about 68x52 touch area */
+}
+#settings-modal .accent-swatches-row .accent-swatch,
+.accent-swatches-row .accent-swatch,
+#settings-modal .bg-tints-row .bg-tint-dot,
+.bg-tints-row .bg-tint-dot {
+  position: relative !important;
+}
+#settings-modal .accent-swatches-row .accent-swatch::after,
+.accent-swatches-row .accent-swatch::after,
+#settings-modal .bg-tints-row .bg-tint-dot::after,
+.bg-tints-row .bg-tint-dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px -6px;     /* 34 px dot -> fills the gap to its neighbours (46x44) */
+}

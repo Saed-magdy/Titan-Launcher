@@ -253,6 +253,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         final Context appCtx = getApplicationContext();
         mCanBusClient = new CanBusClient(appCtx, false);
         mTelemetry = new TelemetryCoordinator(appCtx, mCanBusClient, mClockSyncPushRunnable);
+        Smart360Service.start(appCtx);
 
         mSwcHandler = new SteeringWheelKeyHandler(appCtx, new SteeringWheelKeyHandler.HostCallback() {
             @Override
@@ -408,7 +409,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         mWidgetMgr.setTitanActionHost(mTitanActionHost);
         mWidgetMgr.setListener(new WidgetPageManager.Listener() {
             @Override public void onPagingLocked(boolean locked) { if (mPager != null) mPager.setPagingEnabled(!locked); }
-            @Override public void onRequestAddMenu(int pageIndex) { if (mPager != null && mPager.getCurrentItem() == pageIndex) showAddMenu(); }
+            @Override public void onRequestAddMenu(int pageIndex) { if (mPager != null && mPager.getCurrentItem() == pageIndex) showAddMenu(mWidgetMgr != null ? mWidgetMgr.consumeAddMenuAnchor() : null); }
             @Override public void onRequestPageManager() { showPageManager(); }
         });
         mPager = new CockpitPager(this);
@@ -442,7 +443,12 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         fab.setGravity(android.view.Gravity.CENTER);
         fab.setBackground(DarkPanel.rounded(this, android.graphics.Color.parseColor("#B0102026"), 26, android.graphics.Color.parseColor("#66FFFFFF")));
         fab.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showAddMenu(); }
+            @Override public void onClick(View v) {
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                showAddMenu(new android.graphics.Rect(loc[0], loc[1],
+                        loc[0] + v.getWidth(), loc[1] + v.getHeight()));
+            }
         });
         int fabSz = CockpitLayout.dp(this, 52);
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(fabSz, fabSz);
@@ -504,7 +510,7 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 });
     }
 
-    private void showAddMenu() {
+    private void showAddMenu(android.graphics.Rect anchor) {
         if (mWidgetMgr == null) return;
         if (mWidgetMgr.isLayoutLocked()) {
             Toast.makeText(this, FluentTheme.t("layout_locked"), Toast.LENGTH_SHORT).show();
@@ -548,11 +554,11 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
                 AppPickerDialog.show(MainActivity.this, true, null, new AppPickerDialog.Listener() {
                     @Override public void onPicked(java.util.ArrayList<GridItem.FolderApp> entries) {
                         if (mWidgetMgr == null || entries == null || entries.isEmpty()) return;
-                        mWidgetMgr.createFolder(FluentTheme.t("folder"), entries);
+                        mWidgetMgr.createFolder("", entries);
                     }
                 });
             }
-        });
+        }, anchor);
     }
 
     private void confirmDeletePage(final int index) {
@@ -1182,6 +1188,10 @@ public class MainActivity extends Activity implements CockpitMediaListenerServic
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        // Keep WebView text at its exact CSS size. Some head units expose a
+        // system font-size setting that otherwise inflates labels while fixed
+        // paddings/gaps stay the same, making the dashboard look cramped.
+        settings.setTextZoom(100);
 
         mWebView.setWebChromeClient(sWebChromeClient);
         mWebView.setWebViewClient(sWebViewClient);

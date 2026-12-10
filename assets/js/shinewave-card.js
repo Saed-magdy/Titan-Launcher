@@ -10,11 +10,11 @@
   var REPEAT_ICO = 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z';
 
   var SOURCES = [
-    { key: 'LOCAL_MUSIC',    cmd: 'source_local',    en: 'USB',   ar: 'فلاشة',  icon: 'M15 7v4h1v2h-3V5h2l-3-4-3 4h2v8H8v-2.07c.7-.37 1.2-1.08 1.2-1.93 0-1.21-.99-2.2-2.2-2.2-1.21 0-2.2.99-2.2 2.2 0 .85.5 1.56 1.2 1.93V13c0 1.11.89 2 2 2h3v3.05c-.71.37-1.2 1.1-1.2 1.95 0 1.22.99 2.2 2.2 2.2 1.21 0 2.2-.98 2.2-2.2 0-.85-.49-1.58-1.2-1.95V15h3c1.11 0 2-.89 2-2v-2h1V7h-4z' },
-    { key: 'BLUETOOTH',      cmd: 'source_bluetooth',en: 'BT',    ar: 'بلوتوث', icon: 'M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z' },
-    { key: 'CAR_RADIO',      cmd: 'source_car',      en: 'RADIO', ar: 'راديو',  icon: 'M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.89 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z' },
-    { key: 'INTERNET_RADIO', cmd: 'source_internet', en: 'WEB',   ar: 'إنترنت', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z' },
-    { key: 'EXTERNAL_APP',   cmd: 'source_apps',     en: 'APPS',  ar: 'تطبيقات',icon: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z' }
+    { key: 'LOCAL_MUSIC',    cmd: 'source_local',    en: 'USB',   ar: 'فلاشة',  ru: 'USB', icon: 'M15 7v4h1v2h-3V5h2l-3-4-3 4h2v8H8v-2.07c.7-.37 1.2-1.08 1.2-1.93 0-1.21-.99-2.2-2.2-2.2-1.21 0-2.2.99-2.2 2.2 0 .85.5 1.56 1.2 1.93V13c0 1.11.89 2 2 2h3v3.05c-.71.37-1.2 1.1-1.2 1.95 0 1.22.99 2.2 2.2 2.2 1.21 0 2.2-.98 2.2-2.2 0-.85-.49-1.58-1.2-1.95V15h3c1.11 0 2-.89 2-2v-2h1V7h-4z' },
+    { key: 'BLUETOOTH',      cmd: 'source_bluetooth',en: 'BT',    ar: 'بلوتوث', ru: 'BT', icon: 'M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z' },
+    { key: 'CAR_RADIO',      cmd: 'source_car',      en: 'RADIO', ar: 'راديو',  ru: 'Радио', icon: 'M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.89 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z' },
+    { key: 'INTERNET_RADIO', cmd: 'source_internet', en: 'WEB',   ar: 'إنترنت', ru: 'Веб', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z' },
+    { key: 'EXTERNAL_APP',   cmd: 'source_apps',     en: 'APPS',  ar: 'تطبيقات',ru: 'Медиа', icon: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z' }
   ];
 
   var savedInitSource = 'BLUETOOTH';
@@ -47,6 +47,9 @@
     setTimeout(requestNativeState, 900);
   }
   function isAr() { return window.isArabicLang ? window.isArabicLang() : false; }
+  function isRu() { return window.isRussianLang ? window.isRussianLang() : (typeof state !== 'undefined' && state.lang === 'ru'); }
+  function tri(arText, enText, ruText) { return isAr() ? arText : (isRu() ? ruText : enText); }
+  function scLabel(s) { return s ? (isAr() ? s.ar : (isRu() ? (s.ru || s.en) : s.en)) : tri('المصدر', 'SOURCE', 'Источник'); }
   function srcByKey(k) { for (var i = 0; i < SOURCES.length; i++) if (SOURCES[i].key === k) return SOURCES[i]; return SOURCES[1]; }
   function svg(path, cls) { return '<svg viewBox="0 0 24 24"' + (cls ? ' class="' + cls + '"' : '') + '><path d="' + path + '"/></svg>'; }
   function formatTime(sec) { return window.formatTimeSec ? window.formatTimeSec(sec, true) : '00:00'; }
@@ -249,7 +252,9 @@
           btHoldActive = true;
           b.sendShineWaveCommand(cmd === 'next' ? 'bt_ff_start' : 'bt_rw_start');
         }
-        showCardToast(deltaSec > 0 ? (isAr() ? 'تقديم سريع ▶▶' : 'Fast Forward ▶▶') : (isAr() ? '◀◀ ترجيع سريع' : '◀◀ Rewind'));
+        showCardToast(deltaSec > 0
+          ? tri('تقديم سريع ▶▶', 'Fast Forward ▶▶', 'Быстрая перемотка вперёд ▶▶')
+          : tri('◀◀ ترجيع سريع', '◀◀ Rewind', '◀◀ Быстрая перемотка назад'));
         return;
       }
       if (b && typeof b.seekMediaBy === 'function') {
@@ -499,15 +504,15 @@
 
     var s = srcByKey(key);
     var titles = {
-      LOCAL_MUSIC: ar ? 'الملفات والفلاشة' : 'USB & Local Files',
-      BLUETOOTH: ar ? 'صوت البلوتوث' : 'Bluetooth Audio',
-      CAR_RADIO: ar ? 'راديو السيارة FM / AM' : 'Car Radio FM / AM',
-      INTERNET_RADIO: ar ? 'راديو الإنترنت' : 'Internet Radio',
-      EXTERNAL_APP: ar ? 'تطبيقات الميديا' : 'Media Apps'
+      LOCAL_MUSIC: tri('الملفات والفلاشة', 'USB & Local Files', 'USB и локальные файлы'),
+      BLUETOOTH: tri('صوت البلوتوث', 'Bluetooth Audio', 'Bluetooth Аудио'),
+      CAR_RADIO: tri('راديو السيارة FM / AM', 'Car Radio FM / AM', 'Радио авто FM / AM'),
+      INTERNET_RADIO: tri('راديو الإنترنت', 'Internet Radio', 'Онлайн радио'),
+      EXTERNAL_APP: tri('تطبيقات الميديا', 'Media Apps', 'Медиа приложения')
     };
     document.getElementById('swqp-ico').innerHTML = s ? svg(s.icon) : '';
     document.getElementById('swqp-title').textContent = titles[key] || '';
-    document.getElementById('swqp-open-studio').textContent = ar ? 'المشغل الكامل' : 'Full Studio';
+    document.getElementById('swqp-open-studio').textContent = tri('المشغل الكامل', 'Full Studio', 'Полный плеер');
 
     ov.classList.add('active');
     renderQuickPickerControls();
@@ -522,18 +527,19 @@
 
     if (qpSource === 'INTERNET_RADIO') {
       var tabs = [
-        { id: 'arabic', en: 'Arabic', ar: 'عربية' },
-        { id: 'popular', en: 'Popular', ar: 'شائعة' },
-        { id: 'favorites', en: 'Favorites ★', ar: 'المفضلة ★' },
-        { id: 'recent', en: 'Recent', ar: 'الأخيرة' }
+        { id: 'arabic', en: 'Arabic', ar: 'عربية', ru: 'Арабские' },
+        { id: 'popular', en: 'Popular', ar: 'شائعة', ru: 'Популярные' },
+        { id: 'favorites', en: 'Favorites ★', ar: 'المفضلة ★', ru: 'Избранное ★' },
+        { id: 'recent', en: 'Recent', ar: 'الأخيرة', ru: 'Недавние' }
       ];
       ctrl.innerHTML =
         '<div class="swqp-pills">' + tabs.map(function (t) {
-          return '<button type="button" class="swqp-pill' + (qpInetTab === t.id ? ' active' : '') + '" data-qp-itab="' + t.id + '">' + (ar ? t.ar : t.en) + '</button>';
+          var lbl = ar ? t.ar : (isRu() ? t.ru : t.en);
+          return '<button type="button" class="swqp-pill' + (qpInetTab === t.id ? ' active' : '') + '" data-qp-itab="' + t.id + '">' + lbl + '</button>';
         }).join('') + '</div>' +
         '<div class="swqp-search-row">' +
-          '<input type="text" class="swqp-search" id="swqp-inet-q" placeholder="' + (ar ? 'ابحث باسم الإذاعة...' : 'Search station...') + '" value="' + esc(qpInetQuery) + '">' +
-          '<button type="button" class="swqp-pill peach" id="swqp-inet-go">' + (ar ? 'بحث' : 'Search') + '</button>' +
+          '<input type="text" class="swqp-search" id="swqp-inet-q" placeholder="' + tri('ابحث باسم الإذاعة...', 'Search station...', 'Поиск станции...') + '" value="' + esc(qpInetQuery) + '">' +
+          '<button type="button" class="swqp-pill peach" id="swqp-inet-go">' + tri('بحث', 'Search', 'Поиск') + '</button>' +
         '</div>';
       ctrl.querySelectorAll('[data-qp-itab]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -549,7 +555,7 @@
     } else if (qpSource === 'LOCAL_MUSIC') {
       ctrl.innerHTML =
         '<div class="swqp-search-row">' +
-          '<input type="text" class="swqp-search" id="swqp-local-q" placeholder="' + (ar ? 'ابحث في الأغاني والملفات...' : 'Search tracks or artists...') + '" value="' + esc(qpLocalQuery) + '">' +
+          '<input type="text" class="swqp-search" id="swqp-local-q" placeholder="' + tri('ابحث في الأغاني والملفات...', 'Search tracks or artists...', 'Поиск треков или исполнителей...') + '" value="' + esc(qpLocalQuery) + '">' +
         '</div>';
       var lIn = document.getElementById('swqp-local-q');
       if (lIn) lIn.addEventListener('input', function () { qpLocalQuery = lIn.value || ''; fetchQuickPickerData('LOCAL_MUSIC'); });
@@ -567,8 +573,8 @@
           '</div>' +
           '<span style="font-size:17px;font-weight:800;color:#bae6fd;direction:ltr;">' + esc(freqDisp) + '</span>' +
           (!isDab ? ('<div style="display:flex;gap:6px;direction:ltr;">' +
-            '<button type="button" class="swqp-pill" id="swqp-r-dn">◀ ' + (ar ? 'بحث' : 'Seek') + '</button>' +
-            '<button type="button" class="swqp-pill" id="swqp-r-up">' + (ar ? 'بحث' : 'Seek') + ' ▶</button>' +
+            '<button type="button" class="swqp-pill" id="swqp-r-dn">◀ ' + tri('بحث', 'Seek', 'Поиск') + '</button>' +
+            '<button type="button" class="swqp-pill" id="swqp-r-up">' + tri('بحث', 'Seek', 'Поиск') + ' ▶</button>' +
           '</div>') : '') +
         '</div>';
       ctrl.querySelectorAll('[data-qp-rband]').forEach(function (btn) {
@@ -609,16 +615,16 @@
       var sts = (d && d.stations) || [];
       var html = '<div class="swqp-row active" id="swqp-inet-resume">' +
         '<div class="swqp-row-ico">▶</div>' +
-        '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'استئناف آخر محطة' : 'Resume Last Station') + '</div>' +
-        '<div class="swqp-row-sub">' + (ar ? 'تشغيل آخر إذاعة إنترنت محفوظة' : 'Play last saved internet radio station') + '</div></div></div>';
+        '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('استئناف آخر محطة', 'Resume Last Station', 'Последняя станция') + '</div>' +
+        '<div class="swqp-row-sub">' + tri('تشغيل آخر إذاعة إنترنت محفوظة', 'Play last saved internet radio station', 'Воспроизвести последнюю сохранённую интернет-станцию') + '</div></div></div>';
       if (!sts.length) {
-        html += '<div class="swqp-empty">' + (d ? (ar ? 'لا توجد محطات مطابقة' : 'No matching stations') : (ar ? 'جاري تحميل المحطات...' : 'Loading stations...')) + '</div>';
+        html += '<div class="swqp-empty">' + (d ? tri('لا توجد محطات مطابقة', 'No matching stations', 'Станции не найдены') : tri('جاري تحميل المحطات...', 'Loading stations...', 'Загрузка станций...')) + '</div>';
       } else {
         sts.forEach(function (st, idx) {
           html += '<div class="swqp-row" data-qp-ist="' + idx + '">' +
             '<div class="swqp-row-ico">📡</div>' +
             '<div class="swqp-row-info"><div class="swqp-row-title">' + esc(st.name) + '</div>' +
-            '<div class="swqp-row-sub">' + esc(st.country || 'Internet Radio') + '</div></div>' +
+            '<div class="swqp-row-sub">' + esc(st.country || tri('راديو الإنترنت', 'Internet Radio', 'Онлайн радио')) + '</div></div>' +
             (st.favorite ? '<div class="swqp-row-badge" style="color:#fde68a;background:rgba(253,230,138,0.16);">★</div>' : '') +
             '</div>';
         });
@@ -647,27 +653,27 @@
     } else if (qpSource === 'LOCAL_MUSIC') {
       var ld = qpCache.LOCAL_MUSIC;
       if (!ld) {
-        listEl.innerHTML = '<div class="swqp-empty">' + (ar ? 'جاري فحص الذاكرة والفلاشة...' : 'Scanning USB & local files...') + '</div>';
+        listEl.innerHTML = '<div class="swqp-empty">' + tri('جاري فحص الذاكرة والفلاشة...', 'Scanning USB & local files...', 'Сканирование USB и памяти...') + '</div>';
         return;
       }
       var lHtml = '';
       if (!qpLocalFolder && !qpLocalQuery && ld.hasSavedQueue) {
         lHtml += '<div class="swqp-row active" id="swqp-loc-resume">' +
           '<div class="swqp-row-ico">▶</div>' +
-          '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'استئناف آخر تشغيل' : 'Resume Last Track') + '</div>' +
-          '<div class="swqp-row-sub">' + (ar ? 'متابعة آخر قائمة تشغيل من الفلاشة' : 'Continue last local playback queue') + '</div></div></div>';
+          '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('استئناف آخر تشغيل', 'Resume Last Track', 'Последний трек') + '</div>' +
+          '<div class="swqp-row-sub">' + tri('متابعة آخر قائمة تشغيل من الفلاشة', 'Continue last local playback queue', 'Продолжить последнюю очередь') + '</div></div></div>';
       }
       if (qpLocalFolder && !qpLocalQuery) {
         lHtml += '<div class="swqp-row" id="swqp-loc-up">' +
           '<div class="swqp-row-ico folder">‹</div>' +
-          '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'المجلد السابق' : 'Parent Folder') + '</div>' +
+          '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('المجلد السابق', 'Parent Folder', 'Назад к папке') + '</div>' +
           '<div class="swqp-row-sub">' + esc(ld.currentFolderName || qpLocalFolder) + '</div></div></div>';
       }
       (ld.folders || []).forEach(function (f) {
         lHtml += '<div class="swqp-row" data-qp-lfolder="' + esc(f.path) + '">' +
           '<div class="swqp-row-ico folder">📁</div>' +
           '<div class="swqp-row-info"><div class="swqp-row-title">' + esc(f.name) + '</div>' +
-          '<div class="swqp-row-sub">' + esc(f.count + (ar ? ' ملف صوتي' : ' tracks')) + '</div></div>' +
+          '<div class="swqp-row-sub">' + esc(window.titanAudioCount ? window.titanAudioCount(f.count) : (f.count + ' tracks')) + '</div></div>' +
           '<div class="swqp-row-chevron"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></div></div>';
       });
       (ld.tracks || []).forEach(function (t, tidx) {
@@ -678,7 +684,7 @@
           (t.durationSec > 0 ? '<div class="swqp-row-badge">' + esc(formatTime(t.durationSec)) + '</div>' : '') +
           '</div>';
       });
-      if (!lHtml) lHtml = '<div class="swqp-empty">' + (ar ? 'لا توجد ملفات مطابقة' : 'No matching tracks') + '</div>';
+      if (!lHtml) lHtml = '<div class="swqp-empty">' + tri('لا توجد ملفات مطابقة', 'No matching tracks', 'Треки не найдены') + '</div>';
       listEl.innerHTML = lHtml;
 
       var rBtn = document.getElementById('swqp-loc-resume');
@@ -723,21 +729,21 @@
       var curLabel = isDab ? 'DAB+' : (isAm ? ('AM ' + r.freqKhz + ' kHz') : ('FM ' + (r.freqKhz / 1000).toFixed(1) + ' MHz'));
       var rHtml = '<div class="swqp-row active" id="swqp-r-current">' +
         '<div class="swqp-row-ico">▶</div>' +
-        '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'تشغيل التردد الحالي: ' : 'Play Current: ') + esc(curLabel) + '</div>' +
-        '<div class="swqp-row-sub">' + (ar ? 'تفعيل صوت راديو السيارة مباشرة' : 'Activate Car Radio immediately') + '</div></div></div>';
+        '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('تشغيل التردد الحالي: ', 'Play Current: ', 'Текущая частота: ') + esc(curLabel) + '</div>' +
+        '<div class="swqp-row-sub">' + tri('تفعيل صوت راديو السيارة مباشرة', 'Activate Car Radio immediately', 'Включить авторадио') + '</div></div></div>';
       if (isDab) {
         (r.dabItems || []).forEach(function (it) {
           rHtml += '<div class="swqp-row" data-qp-dab="' + esc(it.mediaId) + '" data-qp-dtitle="' + esc(it.title) + '">' +
             '<div class="swqp-row-ico">📻</div>' +
             '<div class="swqp-row-info"><div class="swqp-row-title">' + esc(it.title) + '</div>' +
-            '<div class="swqp-row-sub">DAB+ Digital Radio</div></div></div>';
+            '<div class="swqp-row-sub">' + tri('راديو رقمي DAB+', 'DAB+ Digital Radio', 'Цифровое DAB+') + '</div></div></div>';
         });
       } else {
         var sortedSts = (r.stations || []).slice().sort(function (a, b) {
           return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0);
         });
         if (!sortedSts.length) {
-          rHtml += '<div class="swqp-empty">' + (ar ? 'لا توجد محطات محفوظة حالياً — افتح المشغل الكامل للمسح التلقائي' : 'No saved stations yet') + '</div>';
+          rHtml += '<div class="swqp-empty">' + tri('لا توجد محطات محفوظة حالياً — افتح المشغل الكامل للمسح التلقائي', 'No saved stations yet', 'Сохранённых станций нет — откройте полный плеер для автопоиска') + '</div>';
         } else {
           sortedSts.forEach(function (st) {
             var fText = isAm ? (st.freq + ' kHz') : ((st.freq / 1000).toFixed(1) + ' MHz');
@@ -790,7 +796,7 @@
       var ad = qpCache.EXTERNAL_APP || (window.ShineWaveSimDb ? { apps: window.ShineWaveSimDb.apps } : null);
       var apps = (ad && ad.apps) || [];
       if (!apps.length) {
-        listEl.innerHTML = '<div class="swqp-empty">' + (ad ? (ar ? 'لا توجد تطبيقات ميديا مثبتة' : 'No installed media apps found') : (ar ? 'جاري تحميل التطبيقات...' : 'Loading media apps...')) + '</div>';
+        listEl.innerHTML = '<div class="swqp-empty">' + (ad ? tri('لا توجد تطبيقات ميديا مثبتة', 'No installed media apps found', 'Приложения не найдены') : tri('جاري تحميل التطبيقات...', 'Loading media apps...', 'Загрузка приложений...')) + '</div>';
         return;
       }
       listEl.innerHTML = apps.map(function (a, idx) {
@@ -798,7 +804,7 @@
           '<div class="swqp-row-ico">' + (a.icon ? '<img src="' + esc(a.icon) + '" alt="">' : '🎵') + '</div>' +
           '<div class="swqp-row-info"><div class="swqp-row-title">' + esc(a.label) + (a.selected ? ' ✓' : '') + '</div>' +
           '<div class="swqp-row-sub">' + esc(a.pkg) + '</div></div>' +
-          '<button type="button" class="swqp-pill mint" data-qp-appopen="' + idx + '">' + (ar ? 'فتح' : 'Open') + '</button>' +
+          '<button type="button" class="swqp-pill mint" data-qp-appopen="' + idx + '">' + tri('فتح', 'Open', 'Открыть') + '</button>' +
           '</div>';
       }).join('');
 
@@ -820,16 +826,16 @@
         });
       });
     } else if (qpSource === 'BLUETOOTH') {
-      var liveTrack = m.title && m.source === 'BLUETOOTH' ? m.title : (ar ? 'صوت البلوتوث التلقائي' : 'Bluetooth Audio Stream');
+      var liveTrack = m.title && m.source === 'BLUETOOTH' ? m.title : tri('صوت البلوتوث التلقائي', 'Bluetooth Audio Stream', 'Bluetooth Аудио');
       listEl.innerHTML =
         '<div class="swqp-row active" id="swqp-bt-play">' +
           '<div class="swqp-row-ico">▶</div>' +
-          '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'تفعيل وتشغيل البلوتوث' : 'Activate & Play Bluetooth') + '</div>' +
+          '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('تفعيل وتشغيل البلوتوث', 'Activate & Play Bluetooth', 'Включить Bluetooth') + '</div>' +
           '<div class="swqp-row-sub">' + esc(liveTrack) + '</div></div></div>' +
         '<div class="swqp-row" id="swqp-bt-settings">' +
           '<div class="swqp-row-ico">⚙</div>' +
-          '<div class="swqp-row-info"><div class="swqp-row-title">' + (ar ? 'إعدادات اتصال البلوتوث' : 'Bluetooth Connection Settings') + '</div>' +
-          '<div class="swqp-row-sub">' + (ar ? 'فحص أو إقران الهاتف بالسيارة' : 'Manage paired phone & connection') + '</div></div></div>';
+          '<div class="swqp-row-info"><div class="swqp-row-title">' + tri('إعدادات اتصال البلوتوث', 'Bluetooth Connection Settings', 'Настройки Bluetooth') + '</div>' +
+          '<div class="swqp-row-sub">' + tri('فحص أو إقران الهاتف بالسيارة', 'Manage paired phone & connection', 'Проверить или подключить телефон') + '</div></div></div>';
       document.getElementById('swqp-bt-play').addEventListener('click', function () {
         applySourceSelection('BLUETOOTH');
         closeQuickPicker();
@@ -1164,8 +1170,19 @@
 
     el.chip.style.visibility = 'visible';
     el.chip.style.display = 'inline-flex';
+    el.chip.title = tri('اختر المصدر', 'Select Source', 'Выбрать источник');
+    el.chip.setAttribute('aria-label', el.chip.title);
     el['chip-ico'].innerHTML = s ? svg(s.icon) : '';
-    el['chip-lbl'].textContent = s ? (ar ? s.ar : s.en) : (ar ? 'المصدر' : 'SOURCE');
+    el['chip-lbl'].textContent = scLabel(s);
+
+    var prevBtn = el.root.querySelector('.swcard-btn[data-cmd="previous"]');
+    if (prevBtn) prevBtn.title = tri('السابق', 'Previous Track', 'Предыдущий трек');
+    var toggleBtn = el.root.querySelector('.swcard-btn[data-cmd="toggle"]');
+    if (toggleBtn) toggleBtn.title = tri('تشغيل / إيقاف', 'Play/Pause', 'Воспр./Пауза');
+    var nextBtn = el.root.querySelector('.swcard-btn[data-cmd="next"]');
+    if (nextBtn) nextBtn.title = tri('التالي', 'Next Track', 'Следующий трек');
+    var openEl = el.root.querySelector('#swcard-open');
+    if (openEl) openEl.title = tri('فتح الاستوديو', 'Open Shine Wave Studio', 'Открыть студию');
 
     var adv = supportsSeekAndModes(m.source);
     var showProg = showsPlaybackProgress(m.source);
@@ -1175,16 +1192,20 @@
     if (el.shuffle) {
       el.shuffle.style.display = adv ? 'inline-flex' : 'none';
       el.shuffle.classList.toggle('shuffle-active', adv && !!m.shuffle);
-      el.shuffle.title = ar ? (m.shuffle ? 'التشغيل العشوائي: مفعل' : 'تشغيل عشوائي') : 'Shuffle';
+      el.shuffle.title = m.shuffle
+        ? tri('التشغيل العشوائي: مفعل', 'Shuffle: On', 'Случайно: вкл')
+        : tri('تشغيل عشوائي', 'Shuffle', 'Случайно');
     }
     if (el.repeat) {
       el.repeat.style.display = adv ? 'inline-flex' : 'none';
       el.repeat.classList.remove('repeat-all', 'repeat-one');
       if (adv && m.repeatMode === 'ALL') el.repeat.classList.add('repeat-all');
       else if (adv && m.repeatMode === 'ONE') el.repeat.classList.add('repeat-one');
-      el.repeat.title = ar
-        ? (m.repeatMode === 'ONE' ? 'إعادة نفس المقطع' : (m.repeatMode === 'ALL' ? 'إعادة القائمة كاملة' : 'إلغاء الإعادة'))
-        : ('Repeat: ' + m.repeatMode);
+      el.repeat.title = m.repeatMode === 'ONE'
+        ? tri('إعادة نفس المقطع', 'Repeat: ONE', 'Повтор: одна дорожка')
+        : (m.repeatMode === 'ALL'
+            ? tri('إعادة القائمة كاملة', 'Repeat: ALL', 'Повтор: вся очередь')
+            : tri('إلغاء الإعادة', 'Repeat: OFF', 'Повтор: выкл'));
     }
 
     if (el.time) {
@@ -1199,13 +1220,13 @@
       n.classList.toggle('active', k === m.source);
       var hasSub = (k !== 'BLUETOOTH');
       var arrow = hasSub ? '<span class="swcard-src-arrow"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></span>' : '';
-      n.innerHTML = '<span class="swcard-src-left">' + svg(sc.icon) + '<span>' + (ar ? sc.ar : sc.en) + '</span></span>' + arrow;
+      n.innerHTML = '<span class="swcard-src-left">' + svg(sc.icon) + '<span>' + scLabel(sc) + '</span></span>' + arrow;
     });
     el.wave.style.visibility = 'visible';
     el.wave.style.cursor = adv ? 'pointer' : 'default';
     el.wave.style.pointerEvents = adv ? 'auto' : 'none';
     var canScrub = canScrubSeekBar(m.source);
-    el.wave.title = canScrub ? (ar ? 'اسحب للتقديم أو التأخير' : 'Drag to Seek') : '';
+    el.wave.title = canScrub ? tri('اسحب للتقديم أو التأخير', 'Drag to Seek', 'Перетащите для перемотки') : '';
     el.wave.style.cursor = canScrub ? 'pointer' : 'default';
     kick();
   }
@@ -1228,6 +1249,10 @@
   window.refreshShineWaveLanguage = function () {
     try {
       if (el.root) render();
+      var qpOv = document.getElementById('swcard-picker-overlay');
+      if (qpOv && qpOv.classList.contains('active') && qpSource) {
+        openQuickPicker(qpSource);
+      }
       if (typeof window.refreshShineWaveStudioLanguage === 'function') {
         window.refreshShineWaveStudioLanguage();
       }
@@ -1268,8 +1293,8 @@
       var badgeText;
       if (m.source === 'BLUETOOTH' && bridge() && !m.btCanSeekTo) {
         badgeText = (dir === 'forward')
-          ? (isAr() ? 'تقديم سريع ▶▶' : 'Fast Forward ▶▶')
-          : (isAr() ? '◀◀ ترجيع سريع' : '◀◀ Rewind');
+          ? tri('تقديم سريع ▶▶', 'Fast Forward ▶▶', 'Быстрая перемотка вперёд ▶▶')
+          : tri('◀◀ ترجيع سريع', '◀◀ Rewind', '◀◀ Быстрая перемотка назад');
       } else {
         var stepSec = Math.max(1, Math.round((deltaMs || 10000) / 1000));
         if (dir === 'forward') {

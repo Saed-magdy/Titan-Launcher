@@ -459,6 +459,14 @@ public final class ShineWaveEngine {
         }
     }
 
+    public AudioSourceType getCurrentSource() {
+        try {
+            return stateModel != null ? stateModel.getSource() : AudioSourceType.BLUETOOTH;
+        } catch (Throwable ignored) {
+            return AudioSourceType.BLUETOOTH;
+        }
+    }
+
     public void selectSource(final AudioSourceType target, final boolean autoResumeIfApplicable) {
         if (target == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
