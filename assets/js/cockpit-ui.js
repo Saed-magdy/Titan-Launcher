@@ -18,9 +18,7 @@
                         { id: 'btn-win-toggle', fn: toggleAllWindows },
         { id: 'btn-side-trunk', fn: toggleTrunk },
         { id: 'btn-side-sunroof', fn: openSunroofModal },
-        { id: 'btn-save-settings', fn: saveAllSettings },
-        { id: 'tpms-badge', fn: openTpmsModal },
-        { id: 'nav-radar-widget', fn: cycleNavRadarDemo }
+        { id: 'tpms-badge', fn: openTpmsModal }
       ];
 
       buttonActions.forEach(item => {
@@ -183,6 +181,7 @@
 
         const monthsEn = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
         const monthsFullEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        const monthsShortEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         const monthsAr = [
           '\u064A\u0646\u0627\u064A\u0631', '\u0641\u0628\u0631\u0627\u064A\u0631', '\u0645\u0627\u0631\u0633', '\u0623\u0628\u0631\u064A\u0644',
           '\u0645\u0627\u064A\u0648', '\u064A\u0648\u0646\u064A\u0648', '\u064A\u0648\u0644\u064A\u0648', '\u0623\u063A\u0633\u0637\u0633',
@@ -190,6 +189,7 @@
         ];
         const daysEn = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
         const daysFullEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const daysShortEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const daysAr = [
           '\u0627\u0644\u0623\u062D\u062F', '\u0627\u0644\u0625\u062B\u0646\u064A\u0646', '\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621', '\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621',
           '\u0627\u0644\u062E\u0645\u064A\u0633', '\u0627\u0644\u062C\u0645\u0639\u0629', '\u0627\u0644\u0633\u0628\u062A'
@@ -204,7 +204,7 @@
 
         const fullDateStr = isArabic
           ? fmtDigits(daysAr[dayIdx] + '\u060C ' + dateNum + ' ' + monthsAr[monthIdx] + ' ' + yearNum)
-          : (daysFullEn[dayIdx] + ', ' + dateNum + ' ' + monthsFullEn[monthIdx] + ' ' + yearNum);
+          : (daysShortEn[dayIdx] + ', ' + dateNum + ' ' + monthsShortEn[monthIdx] + ' ' + yearNum);
 
         const displayTimeDigits = fmtDigits(timeDigits);
 
@@ -262,9 +262,9 @@
     window.setSeatOption = setSeatOption;
 
     function toggleTrunk() {
-      // SAFETY GUARD: match CanBusClient.TRUNK_MAX_SPEED_KMH (5 km/h) so the 3D trunk NEVER animates open while moving!
+      // SAFETY GUARD: match CanBusClient.TRUNK_MAX_SPEED_KMH (0 km/h) so the 3D trunk NEVER animates open while moving!
       const liveSpeed = Number((state.telemetry && state.telemetry.speed) || 0);
-      if (liveSpeed > 5) {
+      if (liveSpeed > 0) {
         sendCanCommand('VEHICLE_TUNK_CONTROL', 2); // Let Java trigger the bilingual safety toast
         return;
       }
@@ -463,6 +463,20 @@
       } else {
         const anyOpen = ['fl', 'fr', 'rl', 'rr'].some(k => windowOffsets[k] < -20);
         const newState = !anyOpen;
+        if (newState && windowsHoldRequired()) {
+          // Car is moving: opening all four windows needs a press-and-hold.
+          const heldMs = winPressStartedAt ? (Date.now() - winPressStartedAt) : 0;
+          winPressStartedAt = 0;
+          if (heldMs < WIN_HOLD_MS) {
+            const msg = state.lang === 'ar'
+              ? 'السيارة تتحرك: اضغط مطولاً لفتح كل النوافذ'
+              : (state.lang === 'ru'
+                ? 'Машина едет: удерживайте кнопку, чтобы открыть все окна'
+                : 'Car is moving: press and hold to open all windows');
+            showLauncherToast(msg, 2400);
+            return;
+          }
+        }
         ['fl', 'fr', 'rl', 'rr'].forEach((key) => {
           targetWindowOffsets[key] = newState ? -330 : 0;
           windowLastDirection[key] = newState ? 'down' : 'up';
@@ -473,6 +487,32 @@
       idleRenderCountdown = 120;
       requestRender();
     }
+
+    // While the car is moving (above walking speed), opening all four
+    // windows needs a press-and-hold of WIN_HOLD_MS, so a brushed or
+    // accidental tap cannot open them at speed. Closing and stopping stay
+    // one tap. The press start is recorded here; toggleAllWindows() runs
+    // when the finger is lifted and checks how long it was held.
+    const WIN_HOLD_MS = 600;
+    const WIN_HOLD_MIN_SPEED_KMH = 5;
+    let winPressStartedAt = 0;
+    function windowsHoldRequired() {
+      return Number((state.telemetry && state.telemetry.speed) || 0) > WIN_HOLD_MIN_SPEED_KMH;
+    }
+    (function initWindowsHold() {
+      const btn = document.getElementById('btn-win-toggle');
+      if (!btn) return;
+      const start = () => {
+        winPressStartedAt = Date.now();
+        const anyOpen = ['fl', 'fr', 'rl', 'rr'].some(k => windowOffsets[k] < -20);
+        if (windowsHoldRequired() && !anyOpen) btn.classList.add('hold-arming');
+      };
+      const end = () => btn.classList.remove('hold-arming');
+      btn.addEventListener('touchstart', start, { passive: true });
+      btn.addEventListener('pointerdown', start, { passive: true });
+      ['touchend', 'touchcancel', 'pointerup', 'pointercancel', 'pointerleave'].forEach(ev =>
+        btn.addEventListener(ev, end, { passive: true }));
+    })();
 
     function updateAllWindowsButtonState() {
       // Buttons do not retain permanent active glow per user specification
@@ -791,21 +831,20 @@
       state.tpmsResetJustDone = true;
       updateTpmsOverallBadge();
 
+      const dict = I18N[state.lang] || I18N['en'];
       const overlayMsg = document.getElementById('tpms-card-overlay-msg');
       if (overlayMsg) {
+        overlayMsg.innerText = '✓ ' + (dict['tpms-card-overlay-msg'] || 'TPMS Reset Completed').replace(/^✓\s*/, '');
         overlayMsg.style.display = 'block';
       }
       const cardStat = document.getElementById('tpms-card-status-text');
       if (cardStat) {
         cardStat.style.color = '#93c5fd';
-        cardStat.innerText = state.lang === 'ar'
-          ? '\u2713 \u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0623\u0645\u0631 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637 \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A'
-          : '\u2713 TPMS Reset Completed (CAN Bus Sent)';
+        cardStat.innerText = '✓ ' + (dict['tpms_reset_completed'] || 'TPMS Reset Completed') +
+          ' (' + (dict['tpms_can_bus_sent'] || 'CAN Bus Sent') + ')';
       }
       showLauncherToast(
-        state.lang === 'ar'
-          ? '\u2713 \u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0623\u0645\u0631 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637 \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A'
-          : '\u2713 TPMS Reset Command Sent to CAN Bus',
+        '✓ ' + (dict['tpms_reset_command_sent'] || 'TPMS Reset Command Sent to CAN Bus'),
         2400
       );
 
@@ -839,115 +878,17 @@
       const cardStat = document.getElementById('tpms-card-status-text');
       const cardDot = document.getElementById('tpms-status-dot');
       if (cardStat && !state.tpmsResetJustDone) {
+        const dict = I18N[state.lang] || I18N['en'];
         if (hasWarn) {
           cardStat.style.color = '#fca5a5';
           if (cardDot) { cardDot.style.background = '#fca5a5'; cardDot.style.boxShadow = '0 0 10px rgba(252,165,165,0.9)'; }
-          cardStat.innerText = state.lang === 'ar' ? '\u26A0 \u062A\u062D\u0630\u064A\u0631 \u0627\u0644\u0636\u063A\u0637!' : 'WARNING!';
+          cardStat.innerText = '⚠ ' + (dict['tpms_warning'] || 'WARNING!');
         } else {
           cardStat.style.color = '#86efac';
           if (cardDot) { cardDot.style.background = '#86efac'; cardDot.style.boxShadow = '0 0 10px rgba(134,239,172,0.85)'; }
-          cardStat.innerText = state.lang === 'ar' ? '\u0627\u0644\u062D\u0627\u0644\u0629 \u0633\u0644\u064A\u0645\u0629' : 'NORMAL';
+          cardStat.innerText = dict['tpms_normal'] || 'NORMAL';
         }
       }
-    }
-
-    /* ========================================================
-       6b. SMART NAV & RADAR COMPANION WIDGET (Google Maps + Radarbot)
-       ======================================================== */
-    const NAV_RADAR_PRESETS = [
-      {
-        mode: 'radar',
-        brand: 'RADARBOT',
-        dotColor: '#fca5a5',
-        brandColor: '#fca5a5',
-        speed: '90',
-        title: '\u0631\u0627\u062F\u0627\u0631 \u0645\u062A\u062D\u0631\u0643 \u0669\u0660',
-        dist: '100m',
-        tag: '\u062A\u0647\u062F\u0626\u0629',
-        badgeType: 'speed',
-        arrowPath: ''
-      },
-      {
-        mode: 'nav',
-        brand: 'MAPS',
-        dotColor: '#93c5fd',
-        brandColor: '#93c5fd',
-        speed: '',
-        title: '\u064A\u0645\u064A\u0646 \u0628\u0639\u062F \u0662\u0660\u0660\u0645',
-        dist: '200m',
-        tag: '\u0645\u062D\u0648\u0631 \u0662\u0666',
-        badgeType: 'arrow_right',
-        arrowPath: 'M9 4h6a3 3 0 0 1 3 3v13M14 9l4-5 4 5'
-      },
-      {
-        mode: 'standby',
-        brand: 'ROAD ASSIST',
-        dotColor: '#86efac',
-        brandColor: '#86efac',
-        speed: '',
-        title: '\u0627\u0644\u0637\u0631\u064A\u0642 \u0633\u0627\u0644\u0643',
-        dist: 'OK',
-        tag: 'STANDBY',
-        badgeType: 'standby',
-        arrowPath: 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z'
-      }
-    ];
-
-    let currentNavRadarIdx = 0;
-
-    function applyNavRadarPreset(preset) {
-      const speedSign = document.getElementById('nr-speed-sign');
-      const arrowSign = document.getElementById('nr-nav-arrow-sign');
-      const speedVal = document.getElementById('nr-speed-val');
-      const liveDot = document.getElementById('nr-live-dot');
-      const brandLbl = document.getElementById('nr-brand-label');
-      const titleEl = document.getElementById('nr-title');
-      const distEl = document.getElementById('nr-dist-val');
-      const tagEl = document.getElementById('nr-tag-end');
-      const gaugeRow = document.getElementById('nr-gauge-row');
-
-      if (brandLbl) {
-        brandLbl.innerText = preset.brand;
-        brandLbl.style.color = preset.brandColor;
-      }
-      if (liveDot) {
-        liveDot.style.background = preset.dotColor;
-        liveDot.style.boxShadow = '0 0 8px ' + preset.dotColor;
-      }
-      if (titleEl) titleEl.innerText = preset.title;
-      if (distEl) {
-        distEl.innerText = window.toLangDigits(preset.dist);
-        distEl.style.color = preset.dotColor;
-      }
-      if (tagEl) tagEl.innerText = preset.tag;
-
-      if (preset.badgeType === 'speed') {
-        if (speedSign) speedSign.style.display = 'flex';
-        if (arrowSign) arrowSign.style.display = 'none';
-        if (speedVal) speedVal.innerText = window.toLangDigits(preset.speed);
-        if (gaugeRow) {
-          gaugeRow.style.background = 'rgba(252, 165, 165, 0.14)';
-          gaugeRow.style.borderColor = 'rgba(252, 165, 165, 0.35)';
-        }
-      } else {
-        if (speedSign) speedSign.style.display = 'none';
-        if (arrowSign) {
-          arrowSign.style.display = 'flex';
-          const p = arrowSign.querySelector('path');
-          if (p && preset.arrowPath) p.setAttribute('d', preset.arrowPath);
-        }
-        if (gaugeRow) {
-          gaugeRow.style.background = 'rgba(0, 240, 255, 0.12)';
-          gaugeRow.style.borderColor = 'rgba(0, 240, 255, 0.3)';
-        }
-      }
-    }
-
-    function cycleNavRadarDemo() {
-      currentNavRadarIdx = (currentNavRadarIdx + 1) % NAV_RADAR_PRESETS.length;
-      applyNavRadarPreset(NAV_RADAR_PRESETS[currentNavRadarIdx]);
-      const p = NAV_RADAR_PRESETS[currentNavRadarIdx];
-      showLauncherToast('Mode: ' + p.brand + ' - ' + p.title, 1200);
     }
 
     /* ========================================================
@@ -957,7 +898,7 @@
       const isAr = (typeof state !== 'undefined' && state.lang === 'ar');
       if (appKey === 'vehicle') {
         openSettings();
-        switchSettingsTab('locks');
+        switchSettingsTab('vehicle');
         return;
       }
       if (appKey === 'cam360') {
@@ -994,15 +935,8 @@
       if (typeof renderQuickAppsDeck === 'function') renderQuickAppsDeck();
       const quickModal = document.getElementById('quick-app-select-modal');
       if (quickModal && quickModal.style.display === 'flex') {
-        const allApps = getAllAvailableApps();
-        _quickAppsSource = allApps;
-        const searchInput = document.getElementById('quick-app-search');
-        const q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
-        const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
-        const filtered = q
-          ? allApps.filter(a => (((a.name || '') + ' ' + (a.pkg || '')).toLowerCase()).indexOf(q) >= 0)
-          : allApps;
-        if (typeof renderQuickAppGrid === 'function') renderQuickAppGrid(filtered, isAr);
+        _quickAppsSource = getAllAvailableApps();
+        if (typeof renderQuickAppPicker === 'function') renderQuickAppPicker();
       }
       const settingsModal = document.getElementById('settings-modal');
       if (settingsModal && settingsModal.style.display === 'flex' && typeof renderRamExcludeList === 'function') {
@@ -1232,7 +1166,7 @@
       const list = document.getElementById('ram-exclude-list');
       if (!list) return;
       const excluded = new Set(getRamExcludedPkgs());
-      const ar = state.lang === 'ar';
+      const lang = (state.lang === 'ar' || state.lang === 'ru') ? state.lang : 'en';
       const skip = { vehicle: true, clean: true, 'com.titan.pip': true };
       const apps = getAllAvailableApps().filter(function (a) { return a && a.pkg && !skip[a.pkg]; });
       list.textContent = '';
@@ -1241,10 +1175,12 @@
         const row = document.createElement('div');
         row.className = 'ram-exclude-item' + (checked ? ' checked' : '');
         row.onclick = function () { toggleRamExcludedApp(app.pkg); };
+        row.setAttribute('role', 'checkbox');
+        row.setAttribute('aria-checked', checked ? 'true' : 'false');
         const info = document.createElement('div');
         const nameEl = document.createElement('div');
         nameEl.className = 'ram-exclude-name';
-        nameEl.textContent = (ar && app.nameAr) ? app.nameAr : (app.name || app.pkg);
+        nameEl.textContent = appNameForLang(app, lang);
         const pkgEl = document.createElement('div');
         pkgEl.className = 'ram-exclude-pkg';
         pkgEl.textContent = app.pkg;
@@ -1344,7 +1280,7 @@
       if (!deck) return;
       const slots = getQuickAppSlots();
       const allApps = getAllAvailableApps();
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
+      const lang = (typeof state !== 'undefined' && state.lang) || document.documentElement.lang || 'en';
 
       deck.innerHTML = '';
       slots.forEach((slot, index) => {
@@ -1416,8 +1352,16 @@
           ));
 
           let iconHtml = '';
-          const rawLabel = (isAr && (slot.nameAr || (matched && matched.nameAr))) ? (slot.nameAr || matched.nameAr) : (slot.name || (matched && matched.name) || 'App');
-          let label = window.localizeAppName(slot.pkg || slot.key, rawLabel, isAr);
+          const labelSource = {
+            name: slot.name || (matched && matched.name) || slot.pkg || 'App',
+            nameAr: slot.nameAr || (matched && matched.nameAr) || '',
+            nameRu: slot.nameRu || (matched && matched.nameRu) || '',
+            pkg: slot.pkg || slot.key || (matched && matched.pkg) || '',
+            key: slot.key || slot.pkg || (matched && matched.pkg) || ''
+          };
+          let label = appNameForLang(labelSource, lang);
+          tile.title = label;
+          tile.setAttribute('aria-label', label);
 
           if (matched && matched.icon && matched.icon.startsWith('data:image')) {
             iconHtml = `<img class="quick-app-icon-img" src="${matched.icon}" alt="${escapeHtml(label)}" />`;
@@ -1429,7 +1373,7 @@
 
           tile.innerHTML = `
             <div class="quick-app-icon-wrap">${iconHtml}</div>
-            <span class="quick-app-label">${escapeHtml(label)}</span>
+            <span class="quick-app-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
           `;
 
           let pressTimer = null;
@@ -1540,28 +1484,44 @@
       return '<svg viewBox="0 0 100 100" width="56" height="56"><circle cx="50" cy="50" r="38" fill="none" stroke="#bae6fd" stroke-width="4" opacity="0.65"/><rect x="36" y="36" width="28" height="28" rx="6" fill="#bae6fd"/></svg>';
     }
 
-    function renderQuickAppGrid(list, isAr) {
+    function appNameForLang(app, lang) {
+      app = app || {};
+      var rawLabel = app.name || app.pkg || 'App';
+      if (lang === 'ar' && app.nameAr) rawLabel = app.nameAr;
+      if (lang === 'ru' && app.nameRu) rawLabel = app.nameRu;
+      return window.localizeAppName(app.pkg || app.key, rawLabel, lang);
+    }
+
+    function renderQuickAppGrid(list, langInput) {
       const grid = document.getElementById('quick-app-picker-grid');
       if (!grid) return;
+      var lang;
+      if (langInput === true) lang = 'ar';
+      else if (langInput === false) lang = (state.lang === 'ar') ? 'en' : (state.lang || 'en');
+      else if (langInput === 'ar' || langInput === 'en' || langInput === 'ru') lang = langInput;
+      else lang = (typeof state !== 'undefined' && state.lang) || document.documentElement.lang || 'en';
+      if (lang !== 'ar' && lang !== 'en' && lang !== 'ru') lang = 'en';
+
       grid.innerHTML = '';
       (list || []).forEach(app => {
         const item = document.createElement('div');
         item.className = 'picker-app-item';
 
         let iconHtml = '';
+        const appLabel = appNameForLang(app, lang);
         if (app.icon && app.icon.startsWith('data:image')) {
-          iconHtml = `<img class="picker-app-icon" src="${app.icon}" alt="${escapeHtml(app.name)}" />`;
+          iconHtml = `<img class="picker-app-icon" src="${app.icon}" alt="${escapeHtml(appLabel)}" />`;
         } else if (app.svg) {
           iconHtml = app.svg;
         } else {
           iconHtml = getOfficialAppSvg(app.pkg || app.name);
         }
 
-        const rawLabel = (isAr && app.nameAr) ? app.nameAr : app.name;
-        const appLabel = window.localizeAppName(app.pkg, rawLabel, isAr);
+        item.title = appLabel;
+        item.setAttribute('aria-label', appLabel);
         item.innerHTML = `
           ${iconHtml}
-          <span class="picker-app-name">${escapeHtml(appLabel)}</span>
+          <span class="picker-app-name" title="${escapeHtml(appLabel)}">${escapeHtml(appLabel)}</span>
         `;
 
         item.addEventListener('click', () => {
@@ -1570,70 +1530,90 @@
 
         grid.appendChild(item);
       });
+
+      if (!(list || []).length) {
+        const empty = document.createElement('div');
+        empty.className = 'picker-app-empty';
+        empty.textContent = (I18N[lang] || I18N['en'] || {})['quick-apps-empty'] || '';
+        if (empty.textContent) grid.appendChild(empty);
+      }
+    }
+
+    function filterQuickApps(query) {
+      const source = _quickAppsSource || [];
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return source.slice();
+      var lang = (typeof state !== 'undefined' && state.lang) || 'en';
+      return source.filter(function (a) {
+        if (!a) return false;
+        const haystack = [
+          a.name || '', a.nameAr || '', a.nameRu || '', a.pkg || a.key || '',
+          appNameForLang(a, 'ar'), appNameForLang(a, 'en'), appNameForLang(a, 'ru')
+        ].join(' ').toLowerCase();
+        return haystack.indexOf(q) >= 0;
+      });
+    }
+
+    function renderQuickAppPicker() {
+      const modal = document.getElementById('quick-app-select-modal');
+      if (!modal || modal.style.display !== 'flex') return;
+      var lang = (typeof state !== 'undefined' && state.lang) || document.documentElement.lang || 'en';
+      if (lang !== 'ar' && lang !== 'en' && lang !== 'ru') lang = 'en';
+      const dict = I18N[lang] || I18N['en'] || {};
+      const titleEl = document.getElementById('quick-app-modal-title');
+      const searchInput = document.getElementById('quick-app-search-input');
+      if (titleEl) titleEl.textContent = dict['quick-app-modal-title'] || 'Choose Application';
+      if (searchInput) searchInput.placeholder = dict['quick-search-ph'] || 'Search apps…';
+      renderQuickAppGrid(filterQuickApps(searchInput ? searchInput.value : ''), lang);
     }
 
     function openQuickAppPicker(slotIndex) {
       currentEditingSlot = slotIndex;
       const modal = document.getElementById('quick-app-select-modal');
       const grid = document.getElementById('quick-app-picker-grid');
-      const titleEl = document.getElementById('quick-app-modal-title');
       const searchInput = document.getElementById('quick-app-search-input');
       if (!modal || !grid) return;
 
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
-      if (titleEl) {
-        titleEl.textContent = isAr ? 'اختر التطبيق' : 'Choose Application';
-      }
-
       const allApps = getAllAvailableApps();
       _quickAppsSource = allApps;
-
       if (searchInput) {
         searchInput.value = '';
-        try {
-          searchInput.placeholder = (I18N[state.lang] || I18N['en'] || {})['quick-search-ph'] || (isAr ? 'ابحث عن تطبيق…' : 'Search apps…');
-        } catch (e) {
-          searchInput.placeholder = isAr ? 'ابحث عن تطبيق…' : 'Search apps…';
-        }
         if (!searchInput.getAttribute('data-quick-search-bound')) {
           searchInput.setAttribute('data-quick-search-bound', '1');
-          searchInput.addEventListener('input', () => {
-            const q = (searchInput.value || '').trim().toLowerCase();
-            const source = _quickAppsSource || [];
-            const filtered = q
-              ? source.filter(a => (((a.name || '') + ' ' + (a.pkg || '')).toLowerCase()).indexOf(q) >= 0)
-              : source;
-            renderQuickAppGrid(filtered, isAr);
-          });
+          searchInput.addEventListener('input', renderQuickAppPicker);
         }
       }
 
-      renderQuickAppGrid(allApps, isAr);
-
       modal.style.display = 'flex';
+      renderQuickAppPicker();
       requestRender();
     }
 
     function selectAppForSlot(slotIndex, app) {
       if (slotIndex < 0 || slotIndex >= 5) return;
       const slots = getQuickAppSlots();
-      const isAr = (typeof state !== 'undefined' && state.lang === 'ar') || (document.documentElement.lang === 'ar');
-      const cleanNameEn = window.localizeAppName(app.pkg, app.name, false);
-      const cleanNameAr = window.localizeAppName(app.pkg, app.nameAr || app.name, true);
+      var lang = (typeof state !== 'undefined' && state.lang) || document.documentElement.lang || 'en';
+      if (lang !== 'ar' && lang !== 'en' && lang !== 'ru') lang = 'en';
+      const cleanNameEn = window.localizeAppName(app.pkg, app.name, 'en');
+      const cleanNameAr = window.localizeAppName(app.pkg, app.nameAr || app.name, 'ar');
+      const cleanNameRu = window.localizeAppName(app.pkg, app.nameRu || app.name, 'ru');
       slots[slotIndex] = {
         empty: false,
         id: app.pkg || app.name,
         name: cleanNameEn,
         nameAr: cleanNameAr,
+        nameRu: cleanNameRu,
         pkg: app.pkg,
         key: app.pkg
       };
       saveQuickAppSlots(slots);
       closeQuickAppModal();
       renderQuickAppsDeck();
-      const msg = isAr
-        ? ('\u2713 \u062A\u0645 \u062A\u062E\u0635\u064A\u0635 \u0627\u0644\u062E\u0627\u0646\u0629 ' + window.toLangDigits(slotIndex + 1) + ': ' + cleanNameAr)
-        : ('\u2713 Slot ' + (slotIndex + 1) + ' updated: ' + cleanNameEn);
+      const selectedName = appNameForLang(app, lang);
+      var msg;
+      if (lang === 'ar') msg = '✓ تم تخصيص الخانة ' + window.toLangDigits(slotIndex + 1) + ': ' + selectedName;
+      else if (lang === 'ru') msg = '✓ Ячейка ' + (slotIndex + 1) + ' обновлена: ' + selectedName;
+      else msg = '✓ Slot ' + (slotIndex + 1) + ' updated: ' + selectedName;
       showLauncherToast(msg, 2400);
     }
 
@@ -1649,6 +1629,7 @@
     window.closeQuickAppModal = closeQuickAppModal;
     window.openQuickAppPicker = openQuickAppPicker;
     window.renderQuickAppsDeck = renderQuickAppsDeck;
+    window.renderQuickAppPicker = renderQuickAppPicker;
 /* ========================================================
        SETTINGS MODAL & PERSISTENCE
        ======================================================== */
@@ -1879,6 +1860,7 @@
       if (typeof window.titanUpdateExpanderSummaries === 'function') window.titanUpdateExpanderSummaries();
       if (typeof window.refreshWidgetPagesUi === 'function') window.refreshWidgetPagesUi();
       if (typeof renderWeatherSettings === 'function') renderWeatherSettings();
+      if (typeof syncSc360ThresholdRows === 'function') syncSc360ThresholdRows();
       const modal = document.getElementById('settings-modal');
       if (modal) modal.style.display = 'flex';
       if (typeof window.setCar3DFrozen === 'function') {
@@ -1888,6 +1870,12 @@
 
     function closeSettings(e) {
       if (!e || e.target.id === 'settings-modal') {
+        // Save a change made just before closing right away, instead of
+        // waiting for the auto-save delay.
+        if (titanAutoSaveTimer) {
+          clearTimeout(titanAutoSaveTimer);
+          titanAutoSaveNow();
+        }
         closeCreditsModal();
         /* closed */
       const modal = document.getElementById('settings-modal');
@@ -1900,8 +1888,58 @@
       }
     }
 
+    /* Pull-down to close Settings: swipe down starting on the header or any
+       empty (non-interactive) area of the settings box, at the top of its
+       scroll. Interactive elements and scrolled content are unaffected. */
+    (function initSettingsSwipeDown() {
+      try {
+        const box = document.getElementById('modal-box-inner');
+        if (!box) return;
+        let startX = 0, startY = 0, tracking = false;
+        function isEmptyStart(target) {
+          if (!target || !target.closest) return false;
+          // Interactive if the target or any ancestor up to (but excluding)
+          // the settings box is a control or carries its own click handler.
+          // The box itself has onclick="event.stopPropagation()" and must
+          // not disqualify every start point inside it.
+          let el = target;
+          while (el && el !== box) {
+            if (el.matches && el.matches('button, input, select, textarea, a, label, .switch')) return false;
+            if (el.hasAttribute && el.hasAttribute('onclick')) return false;
+            el = el.parentElement;
+          }
+          if (target.closest('.modal-header')) return true;
+          if (target === box) return true;
+          const cls = target.className ? String(target.className) : '';
+          if (cls.indexOf('win11-settings-body') !== -1 || cls.indexOf('win11-settings-rail') !== -1 || /^tab-pane-/.test(target.id || '')) {
+            let el = target;
+            while (el && el !== box) {
+              if (el.scrollHeight > el.clientHeight + 4 && el.scrollTop > 2) return false;
+              el = el.parentElement;
+            }
+            return true;
+          }
+          return false;
+        }
+        box.addEventListener('pointerdown', function (ev) {
+          tracking = false;
+          if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+          if (!isEmptyStart(ev.target)) return;
+          startX = ev.clientX; startY = ev.clientY; tracking = true;
+        });
+        box.addEventListener('pointerup', function (ev) {
+          if (!tracking) return;
+          tracking = false;
+          const dy = ev.clientY - startY;
+          const dx = ev.clientX - startX;
+          if (dy > 70 && Math.abs(dy) > Math.abs(dx)) closeSettings();
+        });
+        box.addEventListener('pointercancel', function () { tracking = false; });
+      } catch (e) {}
+    })();
+
     function switchSettingsTab(tabKey) {
-      const tabs = ['vehicle', 'appearance', 'alerts', 'system', 'support'];
+      const tabs = ['vehicle', 'appearance', 'alerts', 'sc360', 'doorlock', 'system', 'support'];
       tabs.forEach(t => {
         const btn = document.getElementById('tab-btn-' + t);
         const pane = document.getElementById('tab-pane-' + t);
@@ -1914,19 +1952,150 @@
     window.switchSettingsTab = switchSettingsTab;
 
     /* ========================================================
+       SMART 360 + DOOR LOCK SETTINGS TABS
+       Each option is an independent row with its own ON/OFF switch.
+       ======================================================== */
+    const SC360_MIN_SPEED = 1;
+    const SC360_MAX_SPEED = 40;
+
+    function clampSc360Speed(v) {
+      const n = Math.round(Number(v));
+      if (!isFinite(n)) return SC360_MIN_SPEED;
+      return Math.max(SC360_MIN_SPEED, Math.min(SC360_MAX_SPEED, n));
+    }
+
+    function collectSc360Settings() {
+      const openChk = document.getElementById('chk-sc360-open-below');
+      const closeChk = document.getElementById('chk-sc360-close-above');
+      const mediaChk = document.getElementById('chk-sc360-media');
+      const steerChk = document.getElementById('chk-sc360-steer');
+      const openInput = document.getElementById('sc360-open-below');
+      const closeInput = document.getElementById('sc360-close-above');
+      return {
+        openEnabled: !!(openChk && openChk.checked),
+        openSpeed: clampSc360Speed(openInput ? openInput.value : 5),
+        closeEnabled: !!(closeChk && closeChk.checked),
+        closeSpeed: clampSc360Speed(closeInput ? closeInput.value : 15),
+        keepMusic: !!(mediaChk && mediaChk.checked),
+        steeringCamera: !!(steerChk && steerChk.checked)
+      };
+    }
+
+    function applySc360Settings(s) {
+      if (!s) return;
+      const openChk = document.getElementById('chk-sc360-open-below');
+      const closeChk = document.getElementById('chk-sc360-close-above');
+      const mediaChk = document.getElementById('chk-sc360-media');
+      const steerChk = document.getElementById('chk-sc360-steer');
+      const openInput = document.getElementById('sc360-open-below');
+      const closeInput = document.getElementById('sc360-close-above');
+      if (openChk && s.openEnabled !== undefined) openChk.checked = !!s.openEnabled;
+      if (closeChk && s.closeEnabled !== undefined) closeChk.checked = !!s.closeEnabled;
+      if (mediaChk && s.keepMusic !== undefined) mediaChk.checked = !!s.keepMusic;
+      if (steerChk && s.steeringCamera !== undefined) steerChk.checked = !!s.steeringCamera;
+      if (openInput && s.openSpeed !== undefined) openInput.value = String(clampSc360Speed(s.openSpeed));
+      if (closeInput && s.closeSpeed !== undefined) closeInput.value = String(clampSc360Speed(s.closeSpeed));
+      syncSc360ThresholdRows();
+    }
+
+    function pushSmart360Settings(silent) {
+      const s = collectSc360Settings();
+      if (window.AndroidBridge && typeof window.AndroidBridge.setSmart360Settings === 'function') {
+        try { window.AndroidBridge.setSmart360Settings(JSON.stringify(s)); } catch (e) {}
+      }
+      if (!silent && typeof titanScheduleAutoSave === 'function') titanScheduleAutoSave();
+    }
+
+    function syncSc360ThresholdRows() {
+      const below = document.getElementById('chk-sc360-open-below');
+      const above = document.getElementById('chk-sc360-close-above');
+      const belowRow = document.getElementById('sc360-open-below-row');
+      const aboveRow = document.getElementById('sc360-close-above-row');
+      if (belowRow) belowRow.classList.toggle('is-on', !!(below && below.checked));
+      if (aboveRow) aboveRow.classList.toggle('is-on', !!(above && above.checked));
+    }
+    function onSc360OpenBelowChanged(checked) {
+      const row = document.getElementById('sc360-open-below-row');
+      if (row) row.classList.toggle('is-on', !!checked);
+      pushSmart360Settings();
+    }
+    function onSc360CloseAboveChanged(checked) {
+      const row = document.getElementById('sc360-close-above-row');
+      if (row) row.classList.toggle('is-on', !!checked);
+      pushSmart360Settings();
+    }
+    function stepSc360Threshold(inputId, direction) {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      const step = 1; /* km/h — one by one */
+      const min = Number(input.min) || SC360_MIN_SPEED;
+      const max = Number(input.max) || SC360_MAX_SPEED;
+      const current = Math.round(Number(input.value) || 0);
+      const next = Math.max(min, Math.min(max, current + (direction < 0 ? -step : step)));
+      input.value = String(next);
+      if (inputId === 'sc360-open-below') updateSc360OpenBelow(next);
+      else if (inputId === 'sc360-close-above') updateSc360CloseAbove(next);
+    }
+    function onSc360MediaChanged(checked) { pushSmart360Settings(); }
+    function onSc360SteerChanged(checked) { pushSmart360Settings(); }
+    function updateSc360OpenBelow(v) {
+      const input = document.getElementById('sc360-open-below');
+      const next = clampSc360Speed(v);
+      if (input) input.value = String(next);
+      pushSmart360Settings();
+    }
+    function updateSc360CloseAbove(v) {
+      const input = document.getElementById('sc360-close-above');
+      const next = clampSc360Speed(v);
+      if (input) input.value = String(next);
+      pushSmart360Settings();
+    }
+    function onDlOptionChanged(idx, checked) {
+      if (idx === 1) {
+        updateLockPillUi('speed_lock', !!checked);
+        toggleVehicleConfig('speed_lock', !!checked);
+      } else if (idx === 2) {
+        updateLockPillUi('walk_lock', !!checked);
+        toggleVehicleConfig('walk_lock', !!checked);
+      } else if (idx === 3) {
+        updateLockPillUi('off_unlock', !!checked);
+        toggleVehicleConfig('off_unlock', !!checked);
+      }
+    }
+    /* Mirror the three real lock-option states reported by the car.
+       Smart Lock switches mirror the original Comfort Controls readback:
+       raw vendor VehicleState IDs, ON=2 / OFF=1. Negative means "not
+       reported yet", so we keep the last known UI state instead of forcing off. */
+    function syncDoorLockSwitches(locks) {
+      if (!locks) return;
+      const items = [
+        { id: 'chk-dl-1', raw: locks.speedLock, isOn: v => v === 2 },
+        { id: 'chk-dl-2', raw: locks.walkLock, isOn: v => v === 2 },
+        { id: 'chk-dl-3', raw: locks.offUnlock, isOn: v => v === 2 }
+      ];
+      items.forEach(item => {
+        const el = document.getElementById(item.id);
+        if (!el) return;
+        if (item.raw === undefined || item.raw === null || Number(item.raw) < 0) return;
+        const on = item.isOn(Number(item.raw));
+        if (el.checked !== on) el.checked = on;
+      });
+    }
+
+    /* ========================================================
        WINDOWS 11 FLUENT THEME (LIGHT / DARK / AUTO HEADLIGHTS) + ACCENT
        ======================================================== */
     const TITAN_PALETTE = [
-      { id: 'electric_blue', hex: '#38BDF8', title: 'Sky Blue' },
-      { id: 'mango',         hex: '#F5B700', title: 'Golden Yellow' },
-      { id: 'teal',          hex: '#00D4FF', title: 'Cyan Blue' },
-      { id: 'forest_green',  hex: '#8ED8A8', title: 'Sage Pistachio' },
-      { id: 'sport_orange',  hex: '#FF6B1A', title: 'Vibrant Orange' },
-      { id: 'crimson',       hex: '#F29CB0', title: 'Blush Rose' },
-      { id: 'deep_indigo',   hex: '#B7A6F6', title: 'Soft Lavender' },
-      { id: 'steel_grey',    hex: '#A6B8CC', title: 'Mist Slate' },
-      { id: 'obsidian',      hex: '#D9C5A7', title: 'Warm Sand' },
-      { id: 'snow_white',    hex: '#E8EDF3', title: 'Pearl Silk' }
+      { id: 'electric_blue', hex: '#38BDF8', title: 'Sky Blue', titleKey: 'color-sky-blue' },
+      { id: 'mango',         hex: '#F5B700', title: 'Golden Yellow', titleKey: 'color-golden-yellow' },
+      { id: 'teal',          hex: '#00D4FF', title: 'Cyan Blue', titleKey: 'color-cyan-blue' },
+      { id: 'forest_green',  hex: '#8ED8A8', title: 'Sage Pistachio', titleKey: 'color-sage-pistachio' },
+      { id: 'sport_orange',  hex: '#FF6B1A', title: 'Vibrant Orange', titleKey: 'color-vibrant-orange' },
+      { id: 'crimson',       hex: '#F29CB0', title: 'Blush Rose', titleKey: 'color-blush-rose' },
+      { id: 'deep_indigo',   hex: '#B7A6F6', title: 'Soft Lavender', titleKey: 'color-soft-lavender' },
+      { id: 'steel_grey',    hex: '#A6B8CC', title: 'Mist Slate', titleKey: 'color-mist-slate' },
+      { id: 'obsidian',      hex: '#D9C5A7', title: 'Warm Sand', titleKey: 'color-warm-sand' },
+      { id: 'snow_white',    hex: '#E8EDF3', title: 'Pearl Silk', titleKey: 'color-pearl-silk' }
     ];
     function _hexToRgb(hex) {
       const h = String(hex || '#000000').replace('#', '');
@@ -1981,6 +2150,8 @@
     function renderAccentSwatches() {
       const row = document.getElementById('accent-swatches-row');
       if (!row) return;
+      const lang = (typeof state !== 'undefined' && state.lang) ? state.lang : 'en';
+      const dict = (typeof I18N !== 'undefined' && (I18N[lang] || I18N['en'])) || {};
       if (!row.hasChildNodes()) {
         TITAN_PALETTE.forEach(function (c) {
           const btn = document.createElement('button');
@@ -1994,6 +2165,8 @@
         });
       }
       row.querySelectorAll('.accent-swatch').forEach(function (sw) {
+        const c = TITAN_PALETTE.find(function (p) { return p.id === sw.getAttribute('data-accent'); });
+        if (c) sw.title = dict[c.titleKey] || c.title;
         sw.classList.toggle('active', sw.getAttribute('data-accent') === uiAccentId);
       });
     }
@@ -2456,7 +2629,10 @@
       'shine_cockpit_settings', 'shine_cockpit_lang', 'shine_cockpit_num_format',
       'shine_default_page', 'shine_quick_apps_slots_v3',
       'shine_wave_active_source', 'shine_weather', 'shine_fuel_price',
-      'shine_ui_theme_mode', 'shine_ui_accent'
+      'shine_ui_theme_mode', 'shine_ui_accent',
+      'shine_bg3d_mode', 'shine_bg3d_tint',
+      'shine_wpbg_mode', 'shine_wpbg_tint', 'shine_wpbg_name',
+      'shine_sunroof_user_state', 'shine_ram_excluded_apps'
     ];
     var pendingRestore = null;
 
@@ -2481,7 +2657,7 @@
         } catch (e) {}
       }
       return JSON.stringify({
-        app: 'Titan Launcher', type: 'settings-backup', version: 2,
+        app: 'Titan Launcher', type: 'settings-backup', version: 3,
         created: new Date().toISOString(), userSettings: userSettings, localStorage: store,
         extraNativeData: extraNativeData
       }, null, 2);
@@ -2533,7 +2709,7 @@
 
     // Checks the file; only known keys with plain text values are accepted.
     function parseSettingsBackup(text) {
-      if (typeof text !== 'string' || !text || text.length > 1048576) return null;
+      if (typeof text !== 'string' || !text || text.length > 8388608) return null;
       let obj;
       try { obj = JSON.parse(text); } catch (e) { return null; }
       if (!obj || obj.app !== 'Titan Launcher' || obj.type !== 'settings-backup' || typeof obj.version !== 'number') return null;
@@ -2548,6 +2724,15 @@
       return { created: typeof obj.created === 'string' ? obj.created : '', userSettings: us, store: store, extraNativeData: extra };
     }
 
+    function renderRestoreConfirm() {
+      if (!pendingRestore) return;
+      const d = settingsDict();
+      const when = pendingRestore.created ? pendingRestore.created.slice(0, 10) : '?';
+      const msg = document.getElementById('settings-restore-msg');
+      if (msg) msg.innerText = (d['restore_confirm'] || 'Replace your current settings with this backup ({d})?').replace('{d}', window.toLangDigits(when));
+    }
+    window.renderRestoreConfirm = renderRestoreConfirm;
+
     window.onSettingsRestoreFile = function (text) {
       const d = settingsDict();
       if (text === null || text === undefined) {
@@ -2560,9 +2745,7 @@
         return;
       }
       pendingRestore = parsed;
-      const when = parsed.created ? parsed.created.slice(0, 10) : '?';
-      const msg = document.getElementById('settings-restore-msg');
-      if (msg) msg.innerText = (d['restore_confirm'] || 'Replace your current settings with this backup ({d})?').replace('{d}', window.toLangDigits(when));
+      renderRestoreConfirm();
       const modal = document.getElementById('settings-restore-modal');
       if (modal) modal.style.display = 'flex';
     };
@@ -2598,11 +2781,20 @@
     }
 
     function setDefaultLauncher() {
+      var lang = state.lang === 'ar' || state.lang === 'ru' ? state.lang : 'en';
       if (window.AndroidBridge && typeof window.AndroidBridge.setDefaultLauncher === 'function') {
         window.AndroidBridge.setDefaultLauncher();
-        showLauncherToast(state.lang === 'ar' ? '\u062C\u0627\u0631\u064A \u0641\u062A\u062D \u062E\u064A\u0627\u0631\u0627\u062A \u062A\u0639\u064A\u064A\u0646 \u0627\u0644\u0645\u0634\u063A\u0644 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A...' : 'Opening Default Launcher settings...');
+        var openingMsg;
+        if (lang === 'ar') openingMsg = 'جارٍ فتح خيارات تعيين المشغل الافتراضي...';
+        else if (lang === 'ru') openingMsg = 'Открываются параметры лаунчера по умолчанию...';
+        else openingMsg = 'Opening Default Launcher settings...';
+        showLauncherToast(openingMsg);
       } else {
-        showLauncherToast(state.lang === 'ar' ? '\u062A\u0639\u064A\u064A\u0646 \u0627\u0644\u0645\u0634\u063A\u0644 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0645\u062A\u0627\u062D \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632 \u0641\u0642\u0637' : 'Default launcher intent simulated (AndroidBridge required)');
+        var simulatedMsg;
+        if (lang === 'ar') simulatedMsg = 'تعيين المشغل الافتراضي متاح على الجهاز فقط';
+        else if (lang === 'ru') simulatedMsg = 'Настройка лаунчера по умолчанию доступна только на устройстве';
+        else simulatedMsg = 'Default launcher intent simulated (AndroidBridge required)';
+        showLauncherToast(simulatedMsg);
       }
     }
 
@@ -2707,17 +2899,62 @@
     }
     window.renderWeather = renderWeather;
 
+    function renderWeatherModalMessage(message, icon) {
+      const modal = document.getElementById('weather-forecast-modal');
+      if (!modal) return;
+      var lang = (state.lang === 'ar' || state.lang === 'ru') ? state.lang : 'en';
+      const dict = I18N[lang] || I18N['en'] || {};
+      const cfg = weatherConfig();
+      const titleEl = document.getElementById('weather-modal-title');
+      const descEl = document.getElementById('weather-modal-desc');
+      const iconEl = document.getElementById('weather-modal-icon');
+      const tempEl = document.getElementById('weather-modal-temp');
+      const mHiLo = document.getElementById('weather-metric-hilo');
+      const mHum = document.getElementById('weather-metric-hum');
+      const mWind = document.getElementById('weather-metric-wind');
+      const mRain = document.getElementById('weather-metric-rain');
+      const hourlyList = document.getElementById('weather-hourly-list');
+      const dailyList = document.getElementById('weather-daily-list');
+      const secHourly = document.getElementById('weather-sec-hourly');
+      const secDaily = document.getElementById('weather-sec-daily');
+      const updEl = document.getElementById('weather-modal-updated');
+      if (titleEl) titleEl.textContent = (cfg.city && cfg.city.label) || dict['weather-modal-title'] || 'Weather';
+      if (descEl) descEl.textContent = message || '';
+      if (iconEl) iconEl.textContent = icon || '!';
+      if (tempEl) tempEl.textContent = '--';
+      if (mHiLo) mHiLo.textContent = '--';
+      if (mHum) mHum.textContent = '--';
+      if (mWind) mWind.textContent = '--';
+      if (mRain) mRain.textContent = '--';
+      if (secHourly) secHourly.textContent = lang === 'ar' ? 'الساعات الـ 10 القادمة' : (lang === 'ru' ? 'Ближайшие 10 часов' : 'Next 10 Hours');
+      if (secDaily) secDaily.textContent = lang === 'ar' ? 'توقعات الـ 5 أيام' : (lang === 'ru' ? 'Прогноз на 5 дней' : '5-Day Forecast');
+      if (hourlyList) hourlyList.innerHTML = '';
+      if (dailyList) dailyList.innerHTML = '';
+      if (updEl) updEl.textContent = '';
+      modal.style.display = 'flex';
+    }
+
     function openWeatherForecastModal() {
       const modal = document.getElementById('weather-forecast-modal');
       if (!modal) return;
       const cfg = weatherConfig();
-      let cache = null;
-      try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) {}
-      if (!cfg.enabled || !cfg.city || !cache || !cache.d) return;
-      const d = cache.d;
-      const lang = (state.lang === 'ar' || state.lang === 'ru') ? state.lang : 'en';
+      var lang = (state.lang === 'ar' || state.lang === 'ru') ? state.lang : 'en';
       const dict = I18N[lang] || I18N['en'];
+      if (!cfg.enabled) { renderWeatherModalMessage(dict['weather_modal_disabled'] || 'Weather is disabled.', '!'); return; }
+      if (!cfg.city) { renderWeatherModalMessage(dict['weather_nocity'] || dict['weather_modal_no_city'] || 'Choose a city.', '!'); return; }
+      let cache = null;
+      try { cache = JSON.parse(localStorage.getItem('shine_weather_cache') || 'null'); } catch (e) { cache = null; }
+      if (!cache || !cache.d) { renderWeatherModalMessage(dict['weather_modal_no_data'] || 'No weather data.', '!'); return; }
+      const d = cache.d;
       const L = window.toLangDigits;
+      if (!d.current || !d.daily ||
+          !isFinite(Number(d.current.temperature_2m)) ||
+          !isFinite(Number(d.current.weather_code)) ||
+          !Array.isArray(d.daily.temperature_2m_max) || !d.daily.temperature_2m_max.length ||
+          !Array.isArray(d.daily.temperature_2m_min) || !d.daily.temperature_2m_min.length ||
+          !isFinite(Number(d.daily.temperature_2m_max[0])) || !isFinite(Number(d.daily.temperature_2m_min[0]))) {
+        renderWeatherModalMessage(dict['weather_modal_error'] || 'Weather data could not be displayed.', '!'); return;
+      }
 
       const now = Math.round(d.current.temperature_2m);
       const hi = Math.round(d.daily.temperature_2m_max[0]);
@@ -2891,6 +3128,8 @@
       if (typeof titanUpdateExpanderSummaries === 'function') titanUpdateExpanderSummaries();
     }
 
+    window.renderWeatherSettings = renderWeatherSettings;
+
     function onWeatherToggle() {
       const cfg = weatherConfig();
       const chk = document.getElementById('chk-weather');
@@ -3062,13 +3301,13 @@
       return String(s || '').replace(/^[\u26A0\u26FD\uFE0F\s]+/, '').trim();
     }
 
-    function showFuelWarning(level, pct) {
-      const modal = document.getElementById('fuel-warn-modal');
-      const box = document.getElementById('fuel-warn-box');
-      if (!modal) return;
+    function renderFuelWarning() {
+      if (!fuelWarnRenderState) return;
+      const level = fuelWarnRenderState.level;
+      const pct = fuelWarnRenderState.pct;
       const dict = I18N[state.lang] || I18N['en'];
       const ar = state.lang === 'ar';
-      const fmt = (v) => window.toLangDigits(Math.round(v));
+      const fmt = (v) => window.toLangDigits(Math.round(v || 0));
       const iconEl = document.getElementById('fuel-warn-icon');
       const title = document.getElementById('fuel-warn-title');
       const pill = document.getElementById('fuel-warn-pill');
@@ -3077,10 +3316,11 @@
       if (iconEl) iconEl.innerText = '\u26FD';
       if (title) title.innerText = stripAlertEmoji(dict['fuelwarn_title_tpl'] || 'Low fuel');
       if (pill) pill.innerText = fmt(pct) + '%';
-      const urgent = level <= Math.min.apply(null, fuelWarnLevels);
+      const urgent = !!fuelWarnRenderState.urgent;
       const tpl = urgent ? (dict['fuelwarn_body_soon_tpl'] || 'Fuel tank is at {p}%.\nRefuel soon.')
                          : (dict['fuelwarn_body_tpl'] || 'Fuel tank is at {p}%.');
       if (msg) msg.innerText = tpl.replace('{p}', fmt(pct));
+      const box = document.getElementById('fuel-warn-box');
       if (box) {
         box.classList.remove('is-speed-alert');
         box.classList.toggle('critical', urgent);
@@ -3103,12 +3343,24 @@
         findBtn.onclick = findFuelStation;
         findBtn.style.display = urgent ? '' : 'none';
       }
+    }
+
+    function showFuelWarning(level, pct) {
+      const modal = document.getElementById('fuel-warn-modal');
+      if (!modal) return;
+      const urgent = level <= Math.min.apply(null, fuelWarnLevels);
+      fuelWarnRenderState = { level: level, pct: pct, urgent: urgent };
+      tyreWarnRenderState = null;
+      speedAlertRenderState = null;
+      sharedWarningKind = 'fuel';
+      renderFuelWarning();
       modal.style.display = 'flex';
       if (fuelWarnTimer) clearTimeout(fuelWarnTimer);
       fuelWarnTimer = setTimeout(closeFuelWarning, FUEL_WARN_AUTO_CLOSE_MS);
       if (typeof requestRender === 'function') requestRender();
     }
     window.showFuelWarning = showFuelWarning;
+    window.renderFuelWarning = renderFuelWarning;
 
     function muteFuelWarningForTrip() {
       closeFuelWarning();
@@ -3127,6 +3379,15 @@
       const modal = document.getElementById('fuel-warn-modal');
       if (modal) modal.style.display = 'none';
       if (fuelWarnTimer) { clearTimeout(fuelWarnTimer); fuelWarnTimer = null; }
+      if (speedAlertTimer) { clearTimeout(speedAlertTimer); speedAlertTimer = null; }
+      const closingKind = sharedWarningKind;
+      sharedWarningKind = null;
+      speedAlertRenderState = null;
+      fuelWarnRenderState = null;
+      tyreWarnRenderState = null;
+      if (closingKind === 'speed' && window.AndroidBridge && typeof window.AndroidBridge.dismissSpeedAlert === 'function') {
+        try { window.AndroidBridge.dismissSpeedAlert(); } catch (bridgeErr) {}
+      }
     }
     window.closeFuelWarning = closeFuelWarning;
 
@@ -3145,17 +3406,16 @@
        window.showTyreWarning(['general'] or ['fl', ...]) when TPMS warns.
        Settings: tyreWarnEnabled + tyreWarnVoice.
        ======================================================== */
-    function showTyreWarning(tyres) {
-      const modal = document.getElementById('fuel-warn-modal');
-      const box = document.getElementById('fuel-warn-box');
-      if (!modal || !Array.isArray(tyres) || !tyres.length) return;
+    function renderTyreWarning() {
+      if (!tyreWarnRenderState) return;
+      const tyres = tyreWarnRenderState.tyres || [];
       const dict = I18N[state.lang] || I18N['en'];
       const ar = state.lang === 'ar';
       const posList = tyres.map(function (t) { return (typeof t === 'string') ? t : (t && t.pos ? t.pos : ''); }).filter(Boolean);
       const isGeneral = posList.length === 0 || posList.indexOf('general') !== -1;
       const list = posList.map(function (pos) {
         return dict['tyre_' + pos] || pos;
-      }).join(ar ? '\u060C ' : ', ');
+      }).join(ar ? '، ' : ', ');
       const iconEl = document.getElementById('fuel-warn-icon');
       const title = document.getElementById('fuel-warn-title');
       const pill = document.getElementById('fuel-warn-pill');
@@ -3169,6 +3429,7 @@
           ? (dict['tyrewarn_body_general'] || 'Low tyre pressure warning from vehicle.\nPlease check all tyres and reset TPMS.')
           : (dict['tyrewarn_body_tpl'] || 'Abnormal tyre status: {list}.\nPlease check the tyres and reset TPMS.').replace('{list}', list);
       }
+      const box = document.getElementById('fuel-warn-box');
       if (box) {
         box.classList.remove('is-speed-alert', 'alert-danger');
         box.classList.add('critical', 'alert-amber');
@@ -3196,12 +3457,23 @@
         };
         findBtn.style.display = '';
       }
+    }
+
+    function showTyreWarning(tyres) {
+      const modal = document.getElementById('fuel-warn-modal');
+      if (!modal || !Array.isArray(tyres) || !tyres.length) return;
+      tyreWarnRenderState = { tyres: tyres.slice() };
+      fuelWarnRenderState = null;
+      speedAlertRenderState = null;
+      sharedWarningKind = 'tyre';
+      renderTyreWarning();
       modal.style.display = 'flex';
       if (fuelWarnTimer) clearTimeout(fuelWarnTimer);
       fuelWarnTimer = setTimeout(closeFuelWarning, FUEL_WARN_AUTO_CLOSE_MS);
       if (typeof requestRender === 'function') requestRender();
     }
     window.showTyreWarning = showTyreWarning;
+    window.renderTyreWarning = renderTyreWarning;
 
     /* ========================================================
        SPEED ALERT
@@ -3259,15 +3531,22 @@
     }
     window.hideSpeedAlert = hideSpeedAlert;
 
-    function showSpeedAlert(limit, isRoadLimit, isPreview) {
-      const modal = document.getElementById('fuel-warn-modal');
-      const box = document.getElementById('fuel-warn-box');
-      if (!modal) return;
+    var sharedWarningKind = null;
+    var speedAlertRenderState = null;
+    var fuelWarnRenderState = null;
+    var tyreWarnRenderState = null;
+    var SPEED_POPUP_DURATION_MS = 10000;
+
+    function renderSpeedAlert() {
+      if (!speedAlertRenderState) return;
+      const limit = speedAlertRenderState.limit;
+      const isRoadLimit = !!speedAlertRenderState.isRoadLimit;
       const dict = I18N[state.lang] || I18N['en'];
       const ar = state.lang === 'ar';
       const key = isRoadLimit ? 'speedalert_road_tpl' : 'speedalert_tpl';
       const fallback = isRoadLimit ? 'Exceeded road limit {s} km/h' : 'Speed over {s} km/h';
-      const text = stripAlertEmoji((dict[key] || fallback).replace('{s}', window.toLangDigits(limit)));
+      const safeLimit = (typeof limit === 'number' && isFinite(limit)) ? limit : (limit || 0);
+      const text = stripAlertEmoji((dict[key] || fallback).replace('{s}', window.toLangDigits(safeLimit)));
       const iconEl = document.getElementById('fuel-warn-icon');
       const title = document.getElementById('fuel-warn-title');
       const pill = document.getElementById('fuel-warn-pill');
@@ -3276,9 +3555,10 @@
       const muteBtn = document.getElementById('fuel-warn-mute');
       const findBtn = document.getElementById('fuel-warn-find');
       if (iconEl) iconEl.innerText = '\u26A0';
-      if (title) title.innerText = ar ? 'تنبيه السرعة' : (state.lang === 'ru' ? 'Превышение скорости' : 'Speed Alert');
-      if (pill) pill.innerText = window.toLangDigits(limit) + ' ' + (dict['speed_unit'] || 'km/h');
+      if (title) title.innerText = dict['speedalert_title'] || (ar ? 'تنبيه السرعة' : (state.lang === 'ru' ? 'Превышение скорости' : 'Speed Alert'));
+      if (pill) pill.innerText = window.toLangDigits(safeLimit) + ' ' + (dict['speed_unit'] || 'km/h');
       if (msg) msg.innerText = text;
+      const box = document.getElementById('fuel-warn-box');
       if (box) {
         box.classList.remove('alert-amber');
         box.classList.add('critical', 'alert-danger', 'is-speed-alert');
@@ -3288,8 +3568,18 @@
       if (actions) actions.style.display = 'none';
       if (muteBtn) muteBtn.style.display = 'none';
       if (findBtn) findBtn.style.display = 'none';
+    }
+
+    function showSpeedAlert(limit, isRoadLimit, isPreview) {
+      const modal = document.getElementById('fuel-warn-modal');
+      if (!modal) return;
+      speedAlertRenderState = { limit: limit, isRoadLimit: !!isRoadLimit, isPreview: !!isPreview };
+      fuelWarnRenderState = null;
+      tyreWarnRenderState = null;
+      sharedWarningKind = 'speed';
+      renderSpeedAlert();
       modal.style.display = 'flex';
-      const dur = isPreview ? 5000 : 12000;
+      const dur = SPEED_POPUP_DURATION_MS;
       if (fuelWarnTimer) clearTimeout(fuelWarnTimer);
       fuelWarnTimer = setTimeout(closeFuelWarning, dur);
       if (speedAlertTimer) clearTimeout(speedAlertTimer);
@@ -3297,6 +3587,16 @@
       if (typeof requestRender === 'function') requestRender();
     }
     window.showSpeedAlert = showSpeedAlert;
+    window.renderSpeedAlert = renderSpeedAlert;
+
+    function renderActiveSharedWarning() {
+      const modal = document.getElementById('fuel-warn-modal');
+      if (!modal || modal.style.display !== 'flex' || !sharedWarningKind) return;
+      if (sharedWarningKind === 'fuel') renderFuelWarning();
+      else if (sharedWarningKind === 'tyre') renderTyreWarning();
+      else if (sharedWarningKind === 'speed') renderSpeedAlert();
+    }
+    window.renderActiveSharedWarning = renderActiveSharedWarning;
 
     // "Try" button: the banner here, and the voice or chime in the car.
     function previewSpeedAlert() {
@@ -3332,6 +3632,13 @@
       speedAlertCooldownSec = (cd === 30 || cd === 120) ? cd : 60;
       renderSpeedAlertLimit();
       onSpeedAlertToggle();
+    }
+
+    function onModeSourceToggle(checked) {
+      // Save immediately: the native MODE handler reads user_settings and a
+      // driver may press MODE right after closing this switch.
+      if (typeof titanAutoSaveNow === 'function') titanAutoSaveNow();
+      else if (typeof titanScheduleAutoSave === 'function') titanScheduleAutoSave();
     }
 
     // "Try" button: an example general TPMS popup, and the voice in the car.
@@ -3389,7 +3696,11 @@
       const chkTyreWarn = document.getElementById('chk-tyre-warn');
       const chkTyreVoice = document.getElementById('chk-tyre-voice');
       const chkSpeedAlert = document.getElementById('chk-speed-alert');
+      const chkModeSource = document.getElementById('chk-mode-source');
       const chkSpeedVoice = document.getElementById('chk-speed-voice');
+      const chkDl1 = document.getElementById('chk-dl-1');
+      const chkDl2 = document.getElementById('chk-dl-2');
+      const chkDl3 = document.getElementById('chk-dl-3');
 
       return {
         lang: state.lang,
@@ -3400,9 +3711,10 @@
         lipOption: state.lipOption,
         seatOption: state.seatOption,
         plateText: state.plateText,
-        speedLock: false,
-        walkLock: false,
-        offUnlock: false,
+        speedLock: chkDl1 ? chkDl1.checked : false,
+        walkLock: chkDl2 ? chkDl2.checked : false,
+        offUnlock: chkDl3 ? chkDl3.checked : false,
+        sc360: collectSc360Settings(),
         autoBoot: chkAutoBoot ? chkAutoBoot.checked : true,
         watchdogEnabled: chkWatchdog ? chkWatchdog.checked : true,
         offlineTimeGuard: chkOfflineTime ? chkOfflineTime.checked : (state.offlineTimeGuard !== false),
@@ -3413,6 +3725,7 @@
         tyreWarnEnabled: chkTyreWarn ? chkTyreWarn.checked : true,
         tyreWarnVoice: chkTyreVoice ? chkTyreVoice.checked : true,
         speedAlertEnabled: chkSpeedAlert ? chkSpeedAlert.checked : false,
+        modeSourceCycle: chkModeSource ? chkModeSource.checked : false,
         speedAlertLimit: speedAlertLimit,
         speedAlertVoice: chkSpeedVoice ? chkSpeedVoice.checked : true,
         speedAlertMode: speedAlertMode,
@@ -3455,6 +3768,9 @@
     var titanLastAutoSaveToastMs = 0;
     var titanSuppressAutoSaveToastUntil = 0;
     function titanAutoSaveNow() {
+      if (titanAutoSaveTimer) {
+        clearTimeout(titanAutoSaveTimer);
+      }
       titanAutoSaveTimer = null;
       persistSettings(collectSettings());
       const now = Date.now();
@@ -3490,35 +3806,6 @@
       }, true);
     }
     window.initSettingsAutoSave = initSettingsAutoSave;
-
-    function saveAllSettings() {
-      const settings = collectSettings();
-      persistSettings(settings);
-      // Vehicle lock state is pushed to the car on an explicit Save only, so
-      // auto-save never repeats CAN commands while the driver edits settings.
-      // Only send it when the control is actually shown; otherwise an absent
-      // control would push a default "off" and clobber the car's own setting.
-      const saveBtn = document.getElementById('btn-save-settings');
-      const saveLbl = document.getElementById('lbl-save-settings');
-      const toast = document.getElementById('save-toast-msg');
-      const dict = I18N[state.lang] || I18N['ar'];
-
-      if (saveBtn) saveBtn.classList.add('saved-success');
-      if (saveLbl) saveLbl.innerText = '\u2713 \u062A\u0645 \u0627\u0644\u062D\u0641\u0638';
-      // e20026: no other window/popover + no rise; the SAME box turns green with a classic check ✓.
-      if (toast) { toast.innerText = ''; toast.style.display = 'none'; }
-
-      setTimeout(() => {
-        if (saveBtn) saveBtn.classList.remove('saved-success');
-        if (saveLbl) saveLbl.innerText = dict['lbl-save-settings'] || 'Save Settings';
-        if (toast) toast.style.display = 'none';
-      }, 1400);
-    }
-
-    function onLockToggleChanged(key, isChecked) {
-      updateLockPillUi(key, isChecked);
-      toggleVehicleConfig(key, isChecked);
-    }
 
     function updateLockPillUi(key, isChecked) {
       let pillId = '';
@@ -3568,9 +3855,22 @@
           if (pInput) pInput.value = s.plateText;
           updateLicensePlateText(s.plateText);
         }
-        if (s.speedLock !== undefined) updateLockPillUi('speed_lock', !!s.speedLock);
-        if (s.walkLock !== undefined) updateLockPillUi('walk_lock', !!s.walkLock);
-        if (s.offUnlock !== undefined) updateLockPillUi('off_unlock', !!s.offUnlock);
+        if (s.speedLock !== undefined) {
+          updateLockPillUi('speed_lock', !!s.speedLock);
+          const elDl1 = document.getElementById('chk-dl-1');
+          if (elDl1) elDl1.checked = !!s.speedLock;
+        }
+        if (s.walkLock !== undefined) {
+          updateLockPillUi('walk_lock', !!s.walkLock);
+          const elDl2 = document.getElementById('chk-dl-2');
+          if (elDl2) elDl2.checked = !!s.walkLock;
+        }
+        if (s.offUnlock !== undefined) {
+          updateLockPillUi('off_unlock', !!s.offUnlock);
+          const elDl3 = document.getElementById('chk-dl-3');
+          if (elDl3) elDl3.checked = !!s.offUnlock;
+        }
+        if (s.sc360) applySc360Settings(s.sc360);
         if (s.autoBoot !== undefined) {
           state.autoBoot = !!s.autoBoot;
           const chk = document.getElementById('chk-auto-boot');
@@ -3590,6 +3890,10 @@
         applyFuelWarnSettings(s);
         applyTyreWarnSettings(s);
         applySpeedAlertSettings(s);
+        if (s.modeSourceCycle !== undefined) {
+          const chkMode = document.getElementById('chk-mode-source');
+          if (chkMode) chkMode.checked = !!s.modeSourceCycle;
+        }
         if (s.tripAAutoReset !== undefined) {
           state.tripAAutoReset = !!s.tripAAutoReset;
           const chkTripAuto = document.getElementById('chk-trip-a-auto-reset');
@@ -3652,6 +3956,10 @@
       }
       window.pollNativeClockSync();
 
+      // Send the Smart 360 tab values (saved or defaults) to the native
+      // automation service once the page is ready. Silent: no auto-save toast.
+      pushSmart360Settings(true);
+
       // Initialize persistent sunroof state (default to 'close')
       try {
         const savedSr = localStorage.getItem('shine_sunroof_user_state') || 'close';
@@ -3660,14 +3968,27 @@
     }
 
     function toggleVehicleConfig(key, val) {
-      if (key === 'speed_lock') sendCanCommand('AutomaticLocking', val ? 3 : 1);
-      else if (key === 'walk_lock') sendCanCommand('WALK_LOCK_SWITCH', val ? 1 : 0);
-      else if (key === 'off_unlock') sendCanCommand('ShutdownAutoUlockSwitch', val ? 1 : 0);
+      // Original Shine Comfort Controls: ON=2 / OFF=1.
+      if (key === 'speed_lock') sendCanCommand('AutomaticLocking', val ? 2 : 1);
+      else if (key === 'walk_lock') sendCanCommand('WALK_LOCK_SWITCH', val ? 2 : 1);
+      else if (key === 'off_unlock') sendCanCommand('ShutdownAutoUlockSwitch', val ? 2 : 1);
     }
 
     function sendCanCommand(command, data) {
       if (window.AndroidBridge && window.AndroidBridge.postCanCommand) {
         window.AndroidBridge.postCanCommand(command, JSON.stringify(data));
+        return;
+      }
+      // Browser simulator: mirror the real lock-option commands so the
+      // Smart Lock switches can be reviewed without the car connected.
+      const simLocks = window.__simLocks;
+      if (!simLocks) return;
+      if (command === 'AutomaticLocking') {
+        simLocks.speedLock = Number(data) === 2 ? 2 : 1;
+      } else if (command === 'WALK_LOCK_SWITCH') {
+        simLocks.walkLock = Number(data) === 2 ? 2 : 1;
+      } else if (command === 'ShutdownAutoUlockSwitch') {
+        simLocks.offUnlock = Number(data) === 2 ? 2 : 1;
       }
     }
 
@@ -3747,14 +4068,15 @@
 
       if (data.locks) {
         if (data.locks.speedLock !== undefined && data.locks.speedLock >= 0) {
-          updateLockPillUi('speed_lock', data.locks.speedLock > 1);
+          updateLockPillUi('speed_lock', data.locks.speedLock === 2);
         }
         if (data.locks.walkLock !== undefined && data.locks.walkLock >= 0) {
-          updateLockPillUi('walk_lock', data.locks.walkLock === 1);
+          updateLockPillUi('walk_lock', data.locks.walkLock === 2);
         }
         if (data.locks.offUnlock !== undefined && data.locks.offUnlock >= 0) {
-          updateLockPillUi('off_unlock', data.locks.offUnlock === 1);
+          updateLockPillUi('off_unlock', data.locks.offUnlock === 2);
         }
+        syncDoorLockSwitches(data.locks);
       }
 
       if (data.speed !== undefined) {
@@ -3945,6 +4267,7 @@
 
     // Telemetry Smooth 0.5s Simulation Loop (browser demo only — zero timer on Android head unit)
     if (!window.AndroidBridge) {
+      window.__simLocks = window.__simLocks || { speedLock: 2, walkLock: 1, offUnlock: 1 };
       setInterval(() => {
         const time = Date.now() / 2500;
         const simSpeed = Math.round(68 + Math.sin(time) * 18);
@@ -3958,7 +4281,8 @@
           range: 290,
           fuelRemain: 17.1,
           fuelCapacity: 55,
-          fuelPct: 31
+          fuelPct: 31,
+          locks: window.__simLocks
         });
       }, 500);
     }
@@ -4022,6 +4346,18 @@
       box.classList.remove('twist-out');
       box.classList.add('twist-in');
       modal.classList.add('active');
+      // Honor the requested initial focus (status-bar indicator tap) and move
+      // the matching connectivity tile into view. This must run after the
+      // modal becomes active (visible); focusing a hidden tile is ignored.
+      if (initialFocus) {
+        const tile = document.getElementById('conn-btn-' + initialFocus) || document.getElementById('conn-tile-' + initialFocus);
+        if (tile) {
+          try { tile.focus(); } catch (e) {}
+          if (typeof tile.scrollIntoView === 'function') {
+            try { tile.scrollIntoView({ block: 'center' }); } catch (e2) {}
+          }
+        }
+      }
     };
 
     window.closeConnectivityModal = function(event) {
@@ -4198,6 +4534,7 @@
         'not_configured_toast': 'خدمة التقارير غير مفعّلة في هذه النسخة',
         'descSummary': 'ملخص البيانات الفنية',
         'no_note': '(لا توجد ملاحظة)',
+        'screenshot_alt': 'لقطة شاشة',
         'auto_on_toast': 'تم تفعيل التقارير التلقائية',
         'auto_off_toast': 'تم إيقاف التقارير التلقائية',
         'shots_on_toast': 'تم تفعيل لقطات الشاشة التلقائية',
@@ -4244,6 +4581,7 @@
         'not_configured_toast': 'Diagnostics endpoint not configured in this build',
         'descSummary': 'Technical data summary',
         'no_note': '(No description)',
+        'screenshot_alt': 'Screenshot',
         'auto_on_toast': 'Automatic reports enabled',
         'auto_off_toast': 'Automatic reports disabled',
         'shots_on_toast': 'Automatic screenshots enabled',
@@ -4290,6 +4628,7 @@
         'not_configured_toast': 'Сервер отчётов не настроен в этой сборке',
         'descSummary': 'Сводка технических данных',
         'no_note': '(Без описания)',
+        'screenshot_alt': 'Снимок экрана',
         'auto_on_toast': 'Автоотчёты включены',
         'auto_off_toast': 'Автоотчёты выключены',
         'shots_on_toast': 'Автоскриншоты включены',
@@ -4311,6 +4650,7 @@
     var diagPreviewNote = '';
     var diagPreviewLoading = false;
     var diagHasShot = false;
+    var diagLastPreview = null;
     var diagLastSentToastAt = 0;
 
     function diagLoadInfo() {
@@ -4422,8 +4762,18 @@
       showLauncherToast(keep ? diagTxt('auto_on_toast') : diagTxt('auto_off_toast'), 2800);
     }
 
+    function renderDiagnosticReviewDynamic() {
+      var noteTextEl = document.getElementById('diag-review-note-text');
+      if (noteTextEl) noteTextEl.innerText = diagPreviewNote || diagTxt('no_note');
+      var shot = document.getElementById('diag-review-shot');
+      if (shot) shot.alt = diagTxt('screenshot_alt');
+      var shotWrap = document.getElementById('diag-review-shot-wrap');
+      if (shotWrap) shotWrap.style.display = diagHasShot ? 'block' : shotWrap.style.display;
+    }
+
     function renderDiagnosticsPreview(preview) {
       diagPreviewLoading = false;
+      diagLastPreview = preview || { ok: false };
       var btn = document.getElementById('btn-diag-review-send');
       var statusEl = document.getElementById('diag-review-status');
       var shot = document.getElementById('diag-review-shot');
@@ -4437,6 +4787,7 @@
         if (consentRow) consentRow.style.display = 'none';
         if (statusEl) statusEl.innerText = diagTxt('status_error');
         if (btn) btn.disabled = false;
+        renderDiagnosticReviewDynamic();
         return;
       }
 
@@ -4467,6 +4818,7 @@
       if (dataEl) dataEl.innerText = lines.join('\n');
       if (statusEl) statusEl.innerText = '';
       if (btn) btn.disabled = false;
+      renderDiagnosticReviewDynamic();
       updateDiagnosticsSendState();
     }
 

@@ -7,6 +7,8 @@
 
 Starting in `v2.1.0`, **Shine Wave** is compiled directly into the launcher under `com.dongfeng.shinecockpit.shinewave.*`, replacing cross-app broadcasts/AIDL latency with direct in-process state callbacks.
 
+Since **Release `v3.0.0`**, the native layer has been consolidated to a **unified architecture**: bounded `AppExecutors` (mainThread, telemetryExecutor, ioExecutor, networkExecutor), a split WebView → Native bridge (`ShineWaveJsBridge` for the media/radio engine and `CockpitJsBridge` for system/car/widgets/settings/maintenance — 88 `@JavascriptInterface` methods in total), a `TelemetryCoordinator` for CAN, trip, AVM and safety-alert logic, a `SettingsBackupController` for backup/restore, a unified `AppIconCache` with selective invalidation, and an `mPackageReceiver` app-change hook that refreshes widgets and notifies the WebView via `window.onInstalledAppsChanged`.
+
 ---
 
 ## Project Directory Layout
@@ -21,7 +23,12 @@ DongfengShineApp/
 ├── res/                                 # App icons & XML string resources
 ├── src/
 │   ├── com/dongfeng/shinecockpit/
-│   │   ├── MainActivity.java                   # WebView host, AndroidBridge JS API & ShineWave wiring
+│   │   ├── MainActivity.java                   # WebView host & native orchestrator: WebView lifecycle, AndroidBridge JS contract, update hook
+│   │   ├── AppExecutors.java                  # Bounded, named, priority executors: mainThread, telemetryExecutor, ioExecutor, networkExecutor
+│   │   ├── CockpitJsBridge.java              # @JavascriptInterface WebView->Native bridge (58): system, car, widgets, settings, maintenance
+│   │   ├── ShineWaveJsBridge.java            # @JavascriptInterface WebView->Native bridge (30): media/radio engine
+│   │   ├── TelemetryCoordinator.java         # CAN loop, trip computer, AVM detection, fuel/tyre/speed alerts
+│   │   ├── SettingsBackupController.java     # Settings backup/restore + extra backup data
 │   │   ├── CanBusClient.java                   # Native CAN-Bus telemetry reader & vehicle command dispatcher (trunk speed interlock)
 │   │   ├── CockpitMediaListenerService.java    # NotificationListener for active MediaSession metadata & art
 │   │   ├── BootReceiver.java                   # Auto-start on boot / screen wake
@@ -119,7 +126,7 @@ To prevent synchronous parsing of `three.min.js`, `OrbitControls.js`, `GLTFLoade
   - Apps & System: `launchApp(pkg)`, `getInstalledAppsJson()`, `getConnectivityStatusJson()`, `openConnectivitySettings(type)`, `setWifiEnabled(bool)`, `setBluetoothEnabled(bool)`, `cleanMemory()`, `getRamCleanExcludedApps()`, `setRamCleanExcludedApps(json)`, `dispatchSystemNav(action)`, `controlMedia(...)`, `seekMediaBy(sec)`.
   - Settings, Alerts & Maintenance: `saveSettings(json)`, `getSettings()`, `setDefaultLauncher()`, `backupSettings(json)`, `restoreSettings()`, `getExtraBackupDataJson()`, `restoreExtraBackupDataJson(json)`, `muteFuelWarningForTrip()`, `getAppVersionName()`, `setAutoBoot(bool)`, `isWatchdogEnabled()`, `setWatchdogEnabled(bool)`, `checkForUpdates()`.
   - Shine Wave Engine: `sendShineWaveCommand(cmd)`, `seekMediaTo(sec)`, `toggleShineWaveShuffle()`, `cycleShineWaveRepeat()`, `browseShineWaveLocal(...)`, `getShineWaveRadioState()`, `saveShineWaveRadioFavorite(freqKhz, name)`, `searchShineWaveInternetRadio(...)`, `getShineWaveExternalApps()`, `requestShineWaveQueue()`, `getAudioVisualizerData()`, plus the radio (`tuneShineWaveRadio`, `stepShineWaveRadio`, `seekShineWaveRadio`, `startShineWaveRadioAutoScan`, `playShineWaveDab`...) and queue/station helpers.
-  - The complete, always-current list is every method marked `@JavascriptInterface` in `MainActivity.java`.
+  - The complete, always-current list is every method marked `@JavascriptInterface` in `CockpitJsBridge.java` (58) and `ShineWaveJsBridge.java` (30); `CockpitJsBridge` extends `ShineWaveJsBridge`, together implementing all 88 WebView → Native bridge methods.
 
 ### Safety rules for the bridge
 - The bridge can control the car, so the WebView may only show the launcher's own pages (`file:///android_asset/`); `MainActivity.isLauncherOwnPage()` refuses everything else, and universal file access is off.

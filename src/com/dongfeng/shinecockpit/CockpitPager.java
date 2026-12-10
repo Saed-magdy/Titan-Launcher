@@ -401,6 +401,9 @@ public class CockpitPager extends ViewGroup {
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (isModalBlockedHere()) return false;
+        // Lock first: while a widget is being edited/resized the pager must
+        // never steal the gesture (bar-tap handling included).
+        if (!mPagingEnabled) return false;
         int action = ev.getActionMasked();
         float x = ev.getX();
         float y = ev.getY();
@@ -580,9 +583,11 @@ public class CockpitPager extends ViewGroup {
 
     /**
      * Borderless white bottom indicator directly above the Climate Bar on ALL pages:
-     *  - Center: White House icon for the Default/Home page + White dots for other page(s)
-     *  - Right: 3 horizontal white bars (hamburger menu) opening PageManagerBar
-     *    (Add Page / Set Home / Delete Page).
+     *  - One evenly spaced, centred group: House icon for the Default/Home page,
+     *    White dots/pill for the other page(s), then the 3-bar hamburger menu.
+     *  - The group grows symmetrically around the screen centre, so the hamburger
+     *    always sits next to the page indicator instead of being pinned to the edge.
+     *  - 3 horizontal bars open PageManagerBar (Add Page / Set Home / Delete Page).
      * Translates by getScrollX() so it stays pinned at the bottom of EVERY page.
      */
     private void drawUnifiedWhitePageBar(Canvas canvas) {
@@ -598,11 +603,12 @@ public class CockpitPager extends ViewGroup {
         int fgActive = activeLightBg ? Color.parseColor("#1F2937") : Color.WHITE;
         int fgDim = activeLightBg ? Color.parseColor("#781F2937") : Color.parseColor("#88FFFFFF");
 
-        // 1. Center indicators: House icon for Home page, dot for each other page
+        // 1. Centre the page indicators and the hamburger as ONE evenly spaced group.
         mDotRects.clear();
         int count = Math.max(1, mPages.size());
-        float spacing = bp(28);
-        float totalW = (count - 1) * spacing;
+        int itemCount = count + 1; // page indicators + hamburger
+        float spacing = bp(34);
+        float totalW = (itemCount - 1) * spacing;
         float startX = getWidth() / 2f - totalW / 2f;
 
         for (int i = 0; i < count; i++) {
@@ -632,11 +638,12 @@ public class CockpitPager extends ViewGroup {
                 mDotPaint.setColor(fgDim);
                 canvas.drawCircle(cx, cy, bp(4f), mDotPaint);
             }
-            mDotRects.add(new RectF(cx - bp(24), cy - bp(24), cx + bp(24), cy + bp(24)));
+            // Non-overlapping 34 x 52 base-px target cells, centred on every item.
+            mDotRects.add(new RectF(cx - bp(17), cy - bp(26), cx + bp(17), cy + bp(26)));
         }
 
-        // 2. Right side: 3 clean horizontal bars (no outer box/border)
-        float menuCx = getWidth() - bp(44);
+        // 2. Hamburger is the next evenly spaced item in the same centred group.
+        float menuCx = startX + count * spacing;
         float halfW = bp(12);
         float gapY = bp(6);
         mIconPaint.setColor(fgActive);
@@ -646,7 +653,7 @@ public class CockpitPager extends ViewGroup {
             float ly = cy + line * gapY;
             canvas.drawLine(menuCx - halfW, ly, menuCx + halfW, ly, mIconPaint);
         }
-        mManagerRect.set(menuCx - bp(26), cy - bp(26), menuCx + bp(26), cy + bp(26));
+        mManagerRect.set(menuCx - bp(17), cy - bp(26), menuCx + bp(17), cy + bp(26));
 
         canvas.restore();
     }

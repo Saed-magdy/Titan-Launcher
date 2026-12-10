@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -25,6 +26,11 @@ public final class AddMenuDialog {
     }
 
     public static void show(final Context ctx, final Listener listener) {
+        show(ctx, listener, null);
+    }
+
+    public static void show(final Context ctx, final Listener listener,
+                            final android.graphics.Rect anchor) {
         final Dialog[] holder = new Dialog[1];
         final LinearLayout panel = DarkPanel.panel(ctx);
         panel.addView(DarkPanel.header(ctx, FluentTheme.t("add_to_page"), new Runnable() {
@@ -63,7 +69,13 @@ public final class AddMenuDialog {
             }
         }));
 
-        holder[0] = DarkPanel.show(ctx, panel, true);
+        int menuW = DarkPanel.menuWidth(ctx, 360, 0.5f);
+        if (anchor != null) {
+            holder[0] = DarkPanel.showAnchored(ctx, panel, menuW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, anchor, CockpitLayout.dp(ctx, 320));
+        } else {
+            holder[0] = DarkPanel.show(ctx, panel, true, menuW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private static View row(Context ctx, String glyph, String text, boolean isLast, View.OnClickListener onClick) {

@@ -6,7 +6,8 @@ import org.json.JSONObject;
  * Decides when to show the visual speed alert, continuous beep, and spoken warning.
  *
  * Stages while speed stays above the active limit:
- *  - 0.0s (immediate): visual alert shown (clears immediately when speed <= limit).
+ *  - 0.0s (immediate): visual alert shown, then re-shown every cooldown
+ *    interval while still over the limit (clears when speed <= limit).
  *  - 1.5s+: short beep repeats continuously (~every 900ms) without ducking music until speed <= limit.
  *  - 4.0s+: spoken warning with music ducking, throttled by the driver-chosen cooldown (default 60s).
  *
@@ -51,6 +52,7 @@ final class SpeedAlertMonitor {
     private long mOverSinceMs = 0L;
     private long mLastBeepMs = 0L;
     private long mLastVoiceMs = 0L;
+    private long mLastVisualShownMs = 0L;
 
     private boolean mLastVisualActive = false;
     private int mLastVisualLimit = 0;
@@ -84,6 +86,7 @@ final class SpeedAlertMonitor {
 
         if (!mEnabled || kmh <= 0 || kmh <= activeLimit) {
             mOverSinceMs = 0L;
+            mLastVisualShownMs = 0L;
             boolean changed = mLastVisualActive;
             mLastVisualActive = false;
             mLastVisualLimit = 0;
@@ -96,7 +99,13 @@ final class SpeedAlertMonitor {
         }
         long overDuration = nowMs - mOverSinceMs;
 
-        boolean visualChanged = !mLastVisualActive || mLastVisualLimit != activeLimit || mLastVisualRoad != useRoad;
+        long repeatMs = mCooldownSec * 1000L;
+        boolean repeatDue = mLastVisualShownMs == 0L || nowMs - mLastVisualShownMs >= repeatMs;
+        boolean visualChanged = !mLastVisualActive || mLastVisualLimit != activeLimit
+                || mLastVisualRoad != useRoad || repeatDue;
+        if (visualChanged) {
+            mLastVisualShownMs = nowMs;
+        }
         mLastVisualActive = true;
         mLastVisualLimit = activeLimit;
         mLastVisualRoad = useRoad;

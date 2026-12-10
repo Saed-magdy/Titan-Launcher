@@ -41,6 +41,7 @@ public final class FolderPopup {
     private final GridItem folder;
     private final boolean allowEdit;
     private final Listener listener;
+    private final android.graphics.Rect anchor;
 
     private Dialog dialog;
     private LinearLayout panel;
@@ -53,10 +54,16 @@ public final class FolderPopup {
     }
 
     public FolderPopup(Context ctx, GridItem folder, boolean allowEdit, Listener listener) {
+        this(ctx, folder, allowEdit, listener, null);
+    }
+
+    public FolderPopup(Context ctx, GridItem folder, boolean allowEdit, Listener listener,
+                       android.graphics.Rect anchor) {
         this.ctx = ctx;
         this.folder = folder;
         this.allowEdit = allowEdit;
         this.listener = listener;
+        this.anchor = anchor;
     }
 
     public void show() {
@@ -82,6 +89,7 @@ public final class FolderPopup {
 
         titleView = new TextView(ctx);
         titleView.setText(folder.folderName == null || folder.folderName.isEmpty()
+                || "Folder".equalsIgnoreCase(folder.folderName)
                 ? FluentTheme.t("folder") : folder.folderName);
         titleView.setTextColor(FluentTheme.text());
         titleView.setTextSize(22f);
@@ -164,7 +172,12 @@ public final class FolderPopup {
 
         int initialW = computeFolderWidthPx();
         rebuild();
-        dialog = DarkPanel.show(ctx, panel, true, initialW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (anchor != null) {
+            dialog = DarkPanel.showAnchored(ctx, panel, initialW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, anchor, estimateHeightPx());
+        } else {
+            dialog = DarkPanel.show(ctx, panel, true, initialW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     public void dismiss() {
@@ -174,9 +187,32 @@ public final class FolderPopup {
         }
     }
 
+    /** Column count grows with the app count: 1 -> 1, 2-4 -> 2, 5-9 -> 3, 10+ -> 4. */
+    static int colsFor(int count) {
+        if (count <= 1) return 1;
+        if (count <= 4) return 2;
+        if (count <= 9) return 3;
+        return 4;
+    }
+
     private int computeFolderWidthPx() {
+        int cols = colsFor(folder.apps.size());
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int cellW = Math.max(CockpitLayout.dp(ctx, 96), Math.round(screenW * 0.17f));
+        int gap = CockpitLayout.dp(ctx, 12);
+        int chrome = CockpitLayout.dp(ctx, 48); // panel padding allowance
+        int w = cols * cellW + Math.max(0, cols - 1) * gap + chrome;
+        int maxW = Math.max(CockpitLayout.dp(ctx, 240), screenW - CockpitLayout.dp(ctx, 48));
+        return Math.min(w, maxW);
+    }
+
+    private int estimateHeightPx() {
         int count = folder.apps.size();
-        return CockpitLayout.dp(ctx, count <= 1 ? 290 : 396);
+        int cols = colsFor(count);
+        int rows = Math.max(1, (count + cols - 1) / cols);
+        int visibleRows = Math.min(rows, 4);
+        // header (~58dp incl. margin) + panel padding + visible rows of ~124dp cells
+        return CockpitLayout.dp(ctx, 58 + 28 + visibleRows * 124 + Math.max(0, visibleRows - 1) * 12);
     }
 
     private void rebuild() {
@@ -184,14 +220,15 @@ public final class FolderPopup {
         gridWrap.removeAllViews();
 
         int count = folder.apps.size();
-        int cols = (count <= 1) ? 1 : 2;
+        int cols = colsFor(count);
         int cellGap = CockpitLayout.dp(ctx, 12);
         int halfGap = cellGap / 2;
+        int totalRows = Math.max(1, (count + cols - 1) / cols);
 
         if (scrollView != null && scrollView.getLayoutParams() != null) {
             ViewGroup.LayoutParams slp = scrollView.getLayoutParams();
-            slp.height = (count > 4)
-                    ? CockpitLayout.dp(ctx, 286)
+            slp.height = (totalRows > 3)
+                    ? CockpitLayout.dp(ctx, 430)
                     : ViewGroup.LayoutParams.WRAP_CONTENT;
             scrollView.setLayoutParams(slp);
         }
@@ -205,7 +242,6 @@ public final class FolderPopup {
         }
 
         LinearLayout row = null;
-        int totalRows = (count + cols - 1) / cols;
         for (int i = 0; i < count; i++) {
             final GridItem.FolderApp app = folder.apps.get(i);
             int rowIdx = i / cols;
@@ -263,6 +299,10 @@ public final class FolderPopup {
                         v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                     } catch (Throwable ignored) {
                     }
+                    int[] cellLoc = new int[2];
+                    v.getLocationOnScreen(cellLoc);
+                    android.graphics.Rect cellRect = new android.graphics.Rect(cellLoc[0], cellLoc[1],
+                            cellLoc[0] + v.getWidth(), cellLoc[1] + v.getHeight());
                     AppContextMenu.show(ctx, app.packageName, app.activityName, app.label,
                             FluentTheme.t("remove_from_folder"), allowEdit,
                             new AppContextMenu.Callbacks() {
@@ -277,13 +317,15 @@ public final class FolderPopup {
                                 public void onRemoved() {
                                     folder.apps.remove(app);
                                     if (listener != null) listener.onRemoveApp(app);
-                                    if (folder.apps.isEmpty()) {
+                                    // 0 left: folder gone. 1 left: folder dissolved into
+                                    // that app on the page, so close the popup too.
+                                    if (folder.apps.size() <= 1) {
                                         dismiss();
                                     } else {
                                         rebuild();
                                     }
                                 }
-                            });
+                            }, cellRect);
                     return true;
                 }
             });
@@ -291,18 +333,17 @@ public final class FolderPopup {
             if (row != null) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (cols == 2) {
-                    if (i % 2 == 0) lp.setMarginEnd(halfGap);
-                    else lp.setMarginStart(halfGap);
-                }
+                if (i % cols != 0) lp.setMarginStart(halfGap);
+                if (i % cols != cols - 1) lp.setMarginEnd(halfGap);
                 row.addView(cell, lp);
             }
         }
 
-        // Keep an odd trailing app aligned in the 2-column grid instead of stretching full row width
-        if (cols == 2 && (count % 2 == 1) && row != null) {
+        // Keep a partial trailing row aligned instead of stretching its cells
+        if (row != null && count > 0 && (count % cols != 0)) {
+            int missing = cols - (count % cols);
             View spacer = new View(ctx);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1, 1f);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1, missing);
             slp.setMarginStart(halfGap);
             row.addView(spacer, slp);
         }
@@ -377,7 +418,8 @@ public final class FolderPopup {
         }));
 
         final EditText input = FluentTheme.textInput(ctx, "");
-        input.setText(folder.folderName);
+        input.setText("Folder".equalsIgnoreCase(folder.folderName == null ? "" : folder.folderName)
+                ? "" : folder.folderName);
         input.setSelection(input.getText().length());
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         rPanel.addView(input, new LinearLayout.LayoutParams(
@@ -389,9 +431,9 @@ public final class FolderPopup {
             @Override
             public void onClick(View v) {
                 String name = input.getText().toString().trim();
-                if (name.isEmpty()) name = "Folder";
+                if (name.isEmpty()) name = "";
                 folder.folderName = name;
-                if (titleView != null) titleView.setText(name);
+                if (titleView != null) titleView.setText(name.isEmpty() ? FluentTheme.t("folder") : name);
                 if (listener != null) listener.onRename(name);
                 if (holder[0] != null) holder[0].dismiss();
             }
@@ -401,7 +443,22 @@ public final class FolderPopup {
         okLp.topMargin = CockpitLayout.dp(ctx, 12);
         rPanel.addView(ok, okLp);
 
-        holder[0] = DarkPanel.show(ctx, rPanel, true,
-                CockpitLayout.dp(ctx, 420), ViewGroup.LayoutParams.WRAP_CONTENT);
+        android.graphics.Rect renameAnchor = anchor;
+        if (renameAnchor == null && titleView != null) {
+            try {
+                int[] loc = new int[2];
+                titleView.getLocationOnScreen(loc);
+                renameAnchor = new android.graphics.Rect(loc[0], loc[1],
+                        loc[0] + titleView.getWidth(), loc[1] + titleView.getHeight());
+            } catch (Throwable ignored) {
+            }
+        }
+        int renameW = DarkPanel.menuWidth(ctx, 360, 0.5f);
+        if (renameAnchor != null) {
+            holder[0] = DarkPanel.showAnchored(ctx, rPanel, renameW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, renameAnchor, CockpitLayout.dp(ctx, 200));
+        } else {
+            holder[0] = DarkPanel.show(ctx, rPanel, true, renameW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 }

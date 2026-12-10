@@ -53,6 +53,13 @@ public final class AppContextMenu {
     public static void show(final Context ctx, final String pkg, final String act,
                             final String label, final String removeLabel,
                             final boolean allowEdit, final Callbacks callbacks) {
+        show(ctx, pkg, act, label, removeLabel, allowEdit, callbacks, null);
+    }
+
+    public static void show(final Context ctx, final String pkg, final String act,
+                            final String label, final String removeLabel,
+                            final boolean allowEdit, final Callbacks callbacks,
+                            final android.graphics.Rect anchor) {
         if (ctx == null || pkg == null || pkg.isEmpty()) return;
 
         final String title = !TextUtils.isEmpty(label)
@@ -156,7 +163,7 @@ public final class AppContextMenu {
                     ui.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            showRenameDialog(ctx, title, pkg, act, callbacks);
+                            showRenameDialog(ctx, title, pkg, act, callbacks, anchor);
                         }
                     }, 80L);
                 }
@@ -185,7 +192,12 @@ public final class AppContextMenu {
             });
         }
 
-        holder[0] = DarkPanel.showFlyout(ctx, panel, CockpitLayout.dp(ctx, 460), ViewGroup.LayoutParams.WRAP_CONTENT);
+        final int estRows = 2 + (isSelf ? 0 : 1)
+                + ((allowEdit && callbacks != null) ? 2 : 0)
+                + ((!isSystem && !isSelf) ? 1 : 0);
+        final int estH = CockpitLayout.dp(ctx, 12 + 12 + 76 + 7 + estRows * 56);
+        holder[0] = DarkPanel.showAnchored(ctx, panel, DarkPanel.menuWidth(ctx, 300, 0.42f),
+                ViewGroup.LayoutParams.WRAP_CONTENT, anchor, estH);
     }
 
     private static void addRow(Context ctx, LinearLayout panel, String label,
@@ -312,7 +324,8 @@ public final class AppContextMenu {
 
     private static void showRenameDialog(final Context ctx, final String current,
                                          final String pkg, final String act,
-                                         final Callbacks callbacks) {
+                                         final Callbacks callbacks,
+                                         final android.graphics.Rect anchor) {
         if (callbacks == null) return;
         final Dialog[] holder = new Dialog[1];
         final LinearLayout panel = DarkPanel.panel(ctx);
@@ -387,8 +400,13 @@ public final class AppContextMenu {
             }
         });
 
-        holder[0] = DarkPanel.show(ctx, panel, true,
-                CockpitLayout.dp(ctx, 460), ViewGroup.LayoutParams.WRAP_CONTENT);
+        int renameW = DarkPanel.menuWidth(ctx, 360, 0.5f);
+        if (anchor != null) {
+            holder[0] = DarkPanel.showAnchored(ctx, panel, renameW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, anchor, CockpitLayout.dp(ctx, 210));
+        } else {
+            holder[0] = DarkPanel.show(ctx, panel, true, renameW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private static void toast(Context ctx, String text) {

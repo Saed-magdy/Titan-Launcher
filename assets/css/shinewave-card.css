@@ -42,11 +42,11 @@ body.sw-studio-open #swcard {
   display: flex;
   flex-direction: column;
   width: 100%;
-  gap: 4px;
   cursor: pointer;
   position: relative;
   z-index: 3;
 }
+.swcard-top-info > * + * { margin-top: 4px; }
 .swcard-meta-top {
   display: flex;
   align-items: center;
@@ -66,7 +66,6 @@ body.sw-studio-open #swcard {
 .swcard-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   cursor: pointer;
   padding: 4px 14px;
   border-radius: 14px;
@@ -76,6 +75,7 @@ body.sw-studio-open #swcard {
   min-height: 34px;
   transition: background .2s, transform .15s;
 }
+.swcard-chip > * + * { margin-left: 8px; }
 .swcard-chip:active {
   transform: scale(0.95);
   background: rgba(147, 197, 253, 0.28);
@@ -123,9 +123,9 @@ body.sw-studio-open #swcard {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   overflow: visible;
 }
+.swcard-mid-title-wrap > * + * { margin-top: 6px; }
 .swcard-title {
   font-size: 21px;
   font-weight: 800;
@@ -148,8 +148,8 @@ body.sw-studio-open #swcard {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
 }
+.swcard-mode-row > * + * { margin-left: 12px; }
 .swcard-mode-btn {
   position: relative;
   height: 42px;
@@ -163,10 +163,10 @@ body.sw-studio-open #swcard {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
   cursor: pointer;
   transition: transform .15s, background .2s, color .2s, box-shadow .2s;
 }
+.swcard-mode-btn > * + * { margin-left: 4px; }
 .swcard-mode-btn svg {
   width: 21px;
   height: 21px;
@@ -298,12 +298,12 @@ body.sw-studio-open #swcard {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
   margin-left: 4px;
   flex-shrink: 0;
   position: relative;
   z-index: 3;
 }
+.swcard-ctrls > * + * { margin-left: 10px; }
 .swcard-btn {
   width: 54px;
   height: 54px;
@@ -486,7 +486,6 @@ body.sw-studio-open #swcard {
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   box-shadow:
     0 26px 68px rgba(0, 0, 0, 0.88),
     0 0 28px rgba(147, 197, 253, 0.15),
@@ -495,6 +494,7 @@ body.sw-studio-open #swcard {
   overflow: hidden;
   animation: swqpPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.swqp-box > * + * { margin-top: 12px; }
 @keyframes swqpPop {
   from { opacity: 0; transform: scale(0.95) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
@@ -506,18 +506,18 @@ body.sw-studio-open #swcard {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
   padding-bottom: 12px;
   border-bottom: 1px solid rgba(147, 197, 253, 0.20);
   flex-shrink: 0;
 }
+.swqp-header > * + * { margin-left: 10px; }
 .swqp-title-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
   flex: 1;
 }
+.swqp-title-wrap > * + * { margin-left: 10px; }
 .swqp-title-ico {
   width: 36px;
   height: 36px;
@@ -545,9 +545,9 @@ body.sw-studio-open #swcard {
 .swqp-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-shrink: 0;
 }
+.swqp-header-actions > * + * { margin-left: 8px; }
 .swqp-studio-btn {
   height: 38px;
   padding: 0 14px;
@@ -580,15 +580,15 @@ body.sw-studio-open #swcard {
 .swqp-controls {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   flex-shrink: 0;
 }
+.swqp-controls > * + * { margin-top: 8px; }
 .swqp-pills {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
 }
+.swqp-pills > * + * { margin-left: 8px; }
 .swqp-pill {
   height: 40px;
   padding: 0 15px;
@@ -614,8 +614,8 @@ body.sw-studio-open #swcard {
 .swqp-search-row {
   display: flex;
   align-items: center;
-  gap: 8px;
 }
+.swqp-search-row > * + * { margin-left: 8px; }
 .swqp-search {
   flex: 1;
   height: 46px;
@@ -635,11 +635,11 @@ body.sw-studio-open #swcard {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   padding-right: 2px;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
+.swqp-list > * + * { margin-top: 8px; }
 .swqp-list::-webkit-scrollbar { width: 5px; }
 .swqp-list::-webkit-scrollbar-thumb {
   background: rgba(186, 230, 253, 0.24);
@@ -649,7 +649,6 @@ body.sw-studio-open #swcard {
 .swqp-row {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 12px 16px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.05);
@@ -658,6 +657,7 @@ body.sw-studio-open #swcard {
   transition: transform 0.12s, background 0.16s;
   flex-shrink: 0;
 }
+.swqp-row > * + * { margin-left: 12px; }
 .swqp-row:active {
   transform: scale(0.985);
   background: rgba(186, 230, 253, 0.16);
@@ -728,7 +728,7 @@ body.sw-studio-open #swcard {
   font-weight: 600;
 }
 
-#nav-radar-widget, #wxcard { display: none !important; }
+#wxcard { display: none !important; }
 
 /* ========================================================================
    WINDOWS 11 FLUENT 2 MINIMAL THEME FOR SHINEWAVE DROPDOWNS & QUICK PICKER
@@ -751,13 +751,14 @@ body.sw-studio-open #swcard {
   height: auto !important;
   min-height: 0 !important;
   padding: 8px !important;
-  gap: 5px !important;
+  gap: 0 !important;
   background: var(--w-mica, #202020) !important;
   border: 1px solid var(--w-border-strong, #464646) !important;
   border-radius: 14px !important;
   box-shadow: var(--w-shadow, 0 10px 18px rgba(0, 0, 0, 0.50)) !important;
   transform: translateY(8px) scale(0.97) !important;
 }
+.swcard-sources > * + * { margin-top: 5px !important; }
 #swcard.src-open .swcard-sources {
   opacity: 1 !important;
   pointer-events: auto !important;
@@ -780,8 +781,8 @@ body.sw-studio-open #swcard {
 .swcard-src-left {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
 }
+.swcard-src-left > * + * { margin-left: 12px; }
 .swcard-src-left svg {
   width: 22px;
   height: 22px;
@@ -923,4 +924,21 @@ body.sw-studio-open #swcard {
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Chrome 73 flex-gap fallback — mirror the sibling margins in RTL */
+.swqp-box.rtl-mode .swqp-header > * + *,
+.swqp-box.rtl-mode .swqp-title-wrap > * + * {
+  margin-left: 0;
+  margin-right: 10px;
+}
+.swqp-box.rtl-mode .swqp-header-actions > * + *,
+.swqp-box.rtl-mode .swqp-pills > * + *,
+.swqp-box.rtl-mode .swqp-search-row > * + * {
+  margin-left: 0;
+  margin-right: 8px;
+}
+.swqp-box.rtl-mode .swqp-row > * + * {
+  margin-left: 0;
+  margin-right: 12px;
 }

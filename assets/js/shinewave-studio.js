@@ -23,6 +23,7 @@
   var radioDialCleanup = null;
   var localSeekCleanup = null;
   var appsSeekCleanup = null;
+  var btSeekCleanup = null;
   var bindTrackBtnLongPress = null;
   var cachedBtInfo = null;
   var cachedBtInfoTs = 0;
@@ -109,10 +110,37 @@
   function bridge() { return window.AndroidBridge || null; }
   function isAr() { return window.isArabicLang ? window.isArabicLang() : false; }
   function isRu() { return window.isRussianLang ? window.isRussianLang() : false; }
+  function tri(arText, enText, ruText) { return isAr() ? arText : (isRu() ? ruText : enText); }
+  function audioCount(count) {
+    var n = Number(count) || 0;
+    if (isAr()) {
+      if (n === 1) return '1 ملف صوتي';
+      if (n === 2) return 'ملفان صوتيان';
+      if (n === 0) return '0 ملفات صوتية';
+      if (n >= 3 && n <= 10) return n + ' ملفات صوتية';
+      return n + ' ملفًا صوتيًا';
+    }
+    if (isRu()) {
+      var mod10 = n % 10, mod100 = n % 100;
+      var form = (mod10 === 1 && mod100 !== 11) ? 'трек' :
+                 ((mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) ? 'трека' : 'треков');
+      return n + ' ' + form;
+    }
+    return n + ' audio track' + (n === 1 ? '' : 's');
+  }
+  window.titanAudioCount = audioCount;
   function fmtTime(sec) { return window.formatTimeSec ? window.formatTimeSec(sec, true) : '00:00'; }
   function escHtml(str) { return window.escapeHtml ? window.escapeHtml(str) : String(str || ''); }
   function supportsSeekAndModes(src) { return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'; }
   function showsPlaybackProgress(src) { return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP' || src === 'BLUETOOTH'; }
+  function canScrubSeekBar(src, card) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!(card && card.btCanSeekTo)));
+  }
+  function canHoldStepSeek(src, card) {
+    return src === 'LOCAL_MUSIC' || src === 'EXTERNAL_APP'
+      || (src === 'BLUETOOTH' && (!bridge() || !!(card && (card.btCanSeekTo || card.btCanStepSeek))));
+  }
 
   /* ---------- Auto Station Logo Fetcher (Radio Browser -> iTunes, localStorage cached) ---------- */
   var LOGO_CACHE_KEY = 'shinewave_station_logos_v1';
@@ -561,12 +589,23 @@
       var lastTouchAt = 0;
       var HOLD_DELAY_MS = 850;
       var deltaSec = isNext ? 10 : -10;
+      var btHoldActive = false;
 
       function doSeek() {
         var m = window.ShineWaveCardState || {};
         var curSrc = activeTab || m.source;
-        if (!supportsSeekAndModes(curSrc)) return;
+        if (!canHoldStepSeek(curSrc, m)) return;
         var b = bridge();
+        if (curSrc === 'BLUETOOTH' && b && !m.btCanSeekTo) {
+          if (!btHoldActive && typeof b.sendShineWaveCommand === 'function') {
+            btHoldActive = true;
+            b.sendShineWaveCommand(isNext ? 'bt_ff_start' : 'bt_rw_start');
+          }
+          showStudioToast(isNext
+            ? tri('تقديم سريع ▶▶', 'Fast Forward ▶▶', 'Быстрая перемотка вперёд ▶▶')
+            : tri('◀◀ ترجيع سريع', '◀◀ Rewind', '◀◀ Быстрая перемотка назад'));
+          return;
+        }
         if (b && typeof b.seekMediaBy === 'function') {
           b.seekMediaBy(deltaSec);
         } else if (b && typeof b.sendShineWaveCommand === 'function') {
@@ -585,18 +624,25 @@
         if (repeatTimer) clearInterval(repeatTimer);
         var m = window.ShineWaveCardState || {};
         var curSrc = activeTab || m.source;
-        if (!supportsSeekAndModes(curSrc)) return;
+        if (!canHoldStepSeek(curSrc, m)) return;
         timer = setTimeout(function () {
           if (moved) return;
           isLong = true;
           doSeek();
-          repeatTimer = setInterval(doSeek, 450);
+          if (!(curSrc === 'BLUETOOTH' && bridge() && !m.btCanSeekTo)) {
+            repeatTimer = setInterval(doSeek, 450);
+          }
         }, HOLD_DELAY_MS);
       }
 
       function cancel() {
         if (timer) { clearTimeout(timer); timer = null; }
         if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+        if (btHoldActive) {
+          btHoldActive = false;
+          var b = bridge();
+          if (b && typeof b.sendShineWaveCommand === 'function') b.sendShineWaveCommand('bt_seek_stop');
+        }
       }
 
       btn.addEventListener('touchstart', function (e) {
@@ -731,6 +777,10 @@
     if (typeof radioDialCleanup === 'function') { radioDialCleanup(); radioDialCleanup = null; }
     if (typeof localSeekCleanup === 'function') { localSeekCleanup(); localSeekCleanup = null; }
     if (typeof appsSeekCleanup === 'function') { appsSeekCleanup(); appsSeekCleanup = null; }
+    if (typeof btSeekCleanup === 'function') { btSeekCleanup(); btSeekCleanup = null; }
+    if (bridge() && typeof bridge().sendShineWaveCommand === 'function') {
+      bridge().sendShineWaveCommand('bt_seek_stop');
+    }
     document.body.classList.remove('sw-studio-open');
     if (wasActive) {
       overlay.classList.remove('active');
@@ -757,6 +807,17 @@
     var overlay = document.getElementById('sw-studio-overlay');
     if (overlay && overlay.classList.contains('active')) {
       renderPlayerHeader();
+      if (activeTab === 'BLUETOOTH') {
+        var btSeekHit = document.getElementById('swst-bt-seek-track');
+        if (btSeekHit) {
+          var cardState = j || window.ShineWaveCardState || {};
+          var btDur = typeof cardState.duration === 'number' ? cardState.duration : (cardState.dur || 0);
+          var ro = !(canScrubSeekBar('BLUETOOTH', cardState) && btDur > 0);
+          btSeekHit.classList.toggle('is-readonly', ro);
+          var btSeekInner = btSeekHit.querySelector('.swst-bt-seek-track');
+          if (btSeekInner) btSeekInner.classList.toggle('is-readonly', ro);
+        }
+      }
       if (j && j.source === 'EXTERNAL_APP') {
         requestExternalQueueIfEmpty(false);
       }
@@ -844,7 +905,11 @@
         if (subEl && data && !isDab) {
           var matchSt = (data.stations || []).filter(function (s) { return s.freq === data.freqKhz; })[0];
           var hasSaved = !!(matchSt && matchSt.name && matchSt.name.trim());
-          var dispName = hasSaved ? matchSt.name.trim() : (isAm ? 'AM Radio' : 'FM Stereo');
+          var dispName = hasSaved
+            ? matchSt.name.trim()
+            : (isAm
+                ? tri('راديو AM', 'AM Radio', 'Радио AM')
+                : tri('راديو FM استيريو', 'FM Stereo', 'Радио FM стерео'));
           subEl.textContent = (matchSt && matchSt.favorite && hasSaved ? '★ ' : '') + dispName;
           subEl.classList.toggle('is-unnamed', !hasSaved);
         }
@@ -928,6 +993,12 @@
     if (panel) {
       panel.classList.toggle('rtl-mode', isAr());
       panel.classList.toggle('ltr-mode', !isAr());
+    }
+    var brandCloseBtn = document.getElementById('swst-brand-close');
+    if (brandCloseBtn) {
+      var minimizePlayer = tri('تصغير المشغّل', 'Minimize Player', 'Свернуть плеер');
+      brandCloseBtn.title = minimizePlayer;
+      brandCloseBtn.setAttribute('aria-label', minimizePlayer);
     }
     renderTabs();
     renderPlayerHeader();
@@ -1139,6 +1210,10 @@
       appsSeekCleanup();
       appsSeekCleanup = null;
     }
+    if (activeTab !== 'BLUETOOTH' && typeof btSeekCleanup === 'function') {
+      btSeekCleanup();
+      btSeekCleanup = null;
+    }
     if (queueViewOpen && activeTab !== 'LOCAL_MUSIC' && activeTab !== 'EXTERNAL_APP') { renderQueueBody(body); return; }
     switch (activeTab) {
       case 'LOCAL_MUSIC': renderLocalBody(body); break;
@@ -1150,13 +1225,12 @@
   }
 
   function renderQueueBody(body) {
-    var ar = isAr();
     var items = (queueData && queueData.items) || [];
     if (!items.length) {
-      body.innerHTML = '<div class="swst-empty">' + (ar ? 'قائمة التشغيل الحالية فارغة' : 'Active queue is empty') + '</div>';
+      body.innerHTML = '<div class="swst-empty">' + tri('قائمة التشغيل الحالية فارغة', 'Active queue is empty', 'Очередь пуста') + '</div>';
       return;
     }
-    var html = '<div class="swst-section-label">' + (ar ? 'قائمة التشغيل الحالية (' + items.length + ')' : 'Active Queue (' + items.length + ')') + '</div>';
+    var html = '<div class="swst-section-label">' + tri('قائمة التشغيل الحالية (' + items.length + ')', 'Active Queue (' + items.length + ')', 'Текущая очередь (' + items.length + ')') + '</div>';
     items.forEach(function (t) {
       html += '<div class="swst-row' + (t.active ? ' active' : '') + '" data-qidx="' + t.index + '">' +
         '<div class="swst-row-icon">' + (t.active ? '▶' : '♪') + '</div>' +
@@ -1281,7 +1355,7 @@
     } else {
       html +=
         '<div class="swst-toolbar">' +
-          '<button type="button" class="swst-search-icon-btn' + (showLocSearch ? ' active' : '') + '" id="swst-local-search-btn" title="Search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' +
+          '<button type="button" class="swst-search-icon-btn' + (showLocSearch ? ' active' : '') + '" id="swst-local-search-btn" title="' + tri('بحث', 'Search', 'Поиск') + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' +
           (showLocSearch ? ('<input type="text" class="swst-search-input" id="swst-local-search" placeholder="' + (ar ? 'ابحث في الملفات والفلاشة...' : (ru ? 'Поиск треков и папок...' : 'Search tracks or artists...')) + '" value="' + escHtml(localQuery) + '">') : '') +
           (d.hasSavedQueue ? '<button type="button" class="swst-pill-action mint" id="swst-local-resume">▶ ' + (ar ? 'استئناف' : (ru ? 'Продолжить' : 'Resume')) + '</button>' : '') +
           '<button type="button" class="swst-pill-action" id="swst-local-rescan">' + (ar ? 'تحديث' : (ru ? 'Обновить' : 'Rescan')) + '</button>' +
@@ -1297,7 +1371,7 @@
         html += '<div class="swst-row" data-folder="' + escHtml(f.path) + '">' +
           '<div class="swst-row-icon folder">📁</div>' +
           '<div class="swst-row-info"><div class="swst-row-title" dir="auto">' + escHtml(f.name) + '</div>' +
-          '<div class="swst-row-sub">' + escHtml(f.count + (ar ? ' ملف صوتي' : (ru ? ' треков' : ' audio tracks'))) + '</div></div>' +
+          '<div class="swst-row-sub">' + escHtml(audioCount(f.count)) + '</div></div>' +
           '<div class="swst-row-badge">›</div></div>';
       });
 
@@ -1675,6 +1749,10 @@
   }
 
   function renderBluetoothBody(body) {
+    if (typeof btSeekCleanup === 'function') {
+      btSeekCleanup();
+      btSeekCleanup = null;
+    }
     var ar = isAr(), ru = isRu();
     var card = window.ShineWaveCardState || {};
     var isPlaying = !!card.playing;
@@ -1695,6 +1773,7 @@
     var posSec = card.pos || 0;
     var durSec = card.dur || 0;
     var seekPct = durSec > 0 ? Math.max(0, Math.min(100, (posSec / durSec) * 100)) : 0;
+    var canBtScrub = canScrubSeekBar('BLUETOOTH', card) && durSec > 0;
 
     var btSvg = '<svg viewBox="0 0 24 24"><path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></svg>';
 
@@ -1731,14 +1810,14 @@
 
         '<div class="swst-bt-seek-row" dir="ltr">' +
           '<span class="swst-time-txt" id="swst-bt-pos">' + fmtTime(posSec) + '</span>' +
-          '<div class="swst-bt-seek-track"><div class="swst-bt-seek-fill" id="swst-bt-seek-fill" style="transform:scaleX(' + (seekPct / 100).toFixed(4) + ');"></div></div>' +
+          '<div class="swst-loc-seek-hit' + (canBtScrub ? '' : ' is-readonly') + '" id="swst-bt-seek-track"><div class="swst-bt-seek-track' + (canBtScrub ? '' : ' is-readonly') + '"><div class="swst-bt-seek-fill" id="swst-bt-seek-fill" style="transform:scaleX(' + (seekPct / 100).toFixed(4) + ');"></div></div></div>' +
           '<span class="swst-time-txt" id="swst-bt-dur">' + (durSec > 0 ? fmtTime(durSec) : '--:--') + '</span>' +
         '</div>' +
 
         '<div class="swst-bt-controls" dir="ltr">' +
-          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-prev" title="' + (ar ? 'السابق' : (ru ? 'Назад' : 'Previous')) + '"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>' +
+          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-prev" title="' + (ar ? 'السابق (اضغط مطولًا للترجيع)' : (ru ? 'Назад (удерж. перемотка)' : 'Prev (hold to rewind)')) + '"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>' +
           '<button type="button" class="swst-ctrl-btn primary swst-bt-play' + (isPlaying ? ' playing' : '') + '" id="swst-bt-play" aria-label="' + (isPlaying ? (ar ? 'إيقاف' : (ru ? 'Пауза' : 'Pause')) : (ar ? 'تشغيل' : (ru ? 'Воспр.' : 'Play'))) + '"><svg viewBox="0 0 24 24"><path id="swst-bt-play-path" d="' + (isPlaying ? 'M6 19h4V5H6v14zm8-14v14h4V5h-4z' : 'M8 5v14l11-7z') + '"/></svg></button>' +
-          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-next" title="' + (ar ? 'التالي' : (ru ? 'Далее' : 'Next')) + '"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>' +
+          '<button type="button" class="swst-ctrl-btn swst-bt-nav" id="swst-bt-next" title="' + (ar ? 'التالي (اضغط مطولًا للتقديم)' : (ru ? 'Далее (удерж. перемотка)' : 'Next (hold to seek)')) + '"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>' +
         '</div>' +
       '</div>' +
 
@@ -1748,17 +1827,71 @@
 
     lastBtPanelSig = JSON.stringify(btInfo);
 
+    var btSeekTrack = document.getElementById('swst-bt-seek-track');
+    if (btSeekTrack) {
+      var btScrubbing = false;
+      function calcBtRatio(ev) {
+        var pt = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+        var rect = btSeekTrack.getBoundingClientRect();
+        return Math.max(0, Math.min(1, (pt.clientX - rect.left) / Math.max(1, rect.width)));
+      }
+      function moveBtScrub(ev) {
+        if (!btScrubbing) return;
+        var m = window.ShineWaveCardState || {};
+        var effDur = m.dur > 0 ? m.dur : 225;
+        m.pos = Math.round(calcBtRatio(ev) * effDur);
+        window.syncShineWaveStudioTime(m.pos, effDur);
+        if (window.refreshShineWaveCardUI) window.refreshShineWaveCardUI();
+        if (ev.cancelable) ev.preventDefault();
+      }
+      function endBtScrub() {
+        if (!btScrubbing) return;
+        btScrubbing = false;
+        isUserScrubbing = false;
+        var m = window.ShineWaveCardState || {};
+        if (bridge() && canScrubSeekBar('BLUETOOTH', m)) bridge().seekMediaTo(Math.round(m.pos || 0));
+      }
+      btSeekTrack.addEventListener('touchstart', function (ev) {
+        var m = window.ShineWaveCardState || {};
+        if (!canScrubSeekBar('BLUETOOTH', m) || !(m.dur > 0)) return;
+        btScrubbing = true;
+        isUserScrubbing = true;
+        moveBtScrub(ev);
+      }, { passive: false });
+      btSeekTrack.addEventListener('touchmove', moveBtScrub, { passive: false });
+      btSeekTrack.addEventListener('touchend', endBtScrub);
+      btSeekTrack.addEventListener('mousedown', function (ev) {
+        var m = window.ShineWaveCardState || {};
+        if (!canScrubSeekBar('BLUETOOTH', m) || !(m.dur > 0)) return;
+        btScrubbing = true;
+        isUserScrubbing = true;
+        moveBtScrub(ev);
+      });
+      window.addEventListener('mousemove', moveBtScrub);
+      window.addEventListener('mouseup', endBtScrub);
+      btSeekCleanup = function () {
+        window.removeEventListener('mousemove', moveBtScrub);
+        window.removeEventListener('mouseup', endBtScrub);
+      };
+    }
+
     var btPrev = document.getElementById('swst-bt-prev');
     var btPlay = document.getElementById('swst-bt-play');
     var btNext = document.getElementById('swst-bt-next');
-    if (btPrev) btPrev.addEventListener('click', function () {
-      if (bridge()) bridge().sendShineWaveCommand('previous');
-      else window.simStepShineWaveTrack(-1);
-    });
-    if (btNext) btNext.addEventListener('click', function () {
-      if (bridge()) bridge().sendShineWaveCommand('next');
-      else window.simStepShineWaveTrack(1);
-    });
+    if (btPrev) {
+      if (typeof bindTrackBtnLongPress === 'function') bindTrackBtnLongPress(btPrev, false);
+      else btPrev.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('previous');
+        else if (window.simStepShineWaveTrack) window.simStepShineWaveTrack(-1);
+      });
+    }
+    if (btNext) {
+      if (typeof bindTrackBtnLongPress === 'function') bindTrackBtnLongPress(btNext, true);
+      else btNext.addEventListener('click', function () {
+        if (bridge()) bridge().sendShineWaveCommand('next');
+        else if (window.simStepShineWaveTrack) window.simStepShineWaveTrack(1);
+      });
+    }
     if (btPlay) btPlay.addEventListener('click', triggerStudioPlayPause);
 
     bindBluetoothDevicesPanelEvents(document.getElementById('swst-bt-devices-panel'), ar, ru);
@@ -1860,7 +1993,7 @@
       var sugName = entry ? (isAr() ? entry.ar : entry.en) : '';
       window.onShineWaveRadioSuggestion({ band: band, freqKhz: freqKhz, online: online, suggestedName: sugName });
       if (forceToastIfOffline && !online && window.showShineWaveStudioToast) {
-        window.showShineWaveStudioToast(isAr() ? 'يتطلب اتصالاً بالإنترنت' : 'Internet required');
+        window.showShineWaveStudioToast(tri('يتطلب اتصالاً بالإنترنت', 'Internet required', 'Требуется интернет'));
       }
     }, 120);
   }
@@ -1910,8 +2043,40 @@
       renderBody();
     }
     if (window.showShineWaveStudioToast) {
-      window.showShineWaveStudioToast((isAr() ? 'تم الحفظ: ' : 'Saved: ') + cleanName);
+      window.showShineWaveStudioToast(tri('تم الحفظ: ', 'Saved: ', 'Сохранено: ') + cleanName);
     }
+  }
+
+  var RADIO_STATUS_ENTRIES = [
+    { ar: 'موالف السيارة غير متصل', en: 'Car tuner disconnected', ru: 'Автомобильный тюнер не подключён' },
+    { ar: 'جاري الضبط…', en: 'Tuning…', ru: 'Настройка…' },
+    { ar: 'جاري الضبط...', en: 'Tuning...', ru: 'Настройка...' },
+    { ar: 'جاري البحث للأعلى…', en: 'Searching up…', ru: 'Поиск вверх…' },
+    { ar: 'جاري البحث للأسفل…', en: 'Searching down…', ru: 'Поиск вниз…' },
+    { ar: 'تم ضبط التردد', en: 'Frequency set', ru: 'Частота настроена' },
+    { ar: 'إشارة قوية • ستيريو', en: 'Strong signal • Stereo', ru: 'Сильный сигнал • Стерео' },
+    { ar: 'إشارة قوية', en: 'Strong signal', ru: 'Сильный сигнал' },
+    { ar: 'محطة صالحة', en: 'Valid station', ru: 'Рабочая станция' },
+    { ar: 'محطة متاحة', en: 'Available station', ru: 'Доступная станция' },
+    { ar: 'تم تحسين الإشارة • ستيريو نقي', en: 'Signal improved • Pure stereo', ru: 'Сигнал улучшен • Чистое стерео' },
+    { ar: 'تم تحسين وتثبيت الإشارة', en: 'Signal improved & locked', ru: 'Сигнал улучшен и зафиксирован' },
+    { ar: 'تم تثبيت التردد الحالي', en: 'Current frequency locked', ru: 'Текущая частота зафиксирована' },
+    { ar: 'جاري البحث التلقائي…', en: 'Auto scan…', ru: 'Автопоиск…' },
+    { ar: 'جاري الاتصال بـ DAB', en: 'Connecting to DAB', ru: 'Подключение к DAB' },
+    { ar: 'تم إيقاف البحث', en: 'Search stopped', ru: 'Поиск остановлен' },
+    { ar: 'راديو السيارة', en: 'Car Radio', ru: 'Радио авто' },
+    { ar: 'تم توجيه صوت الراديو بنجاح', en: 'Radio audio routed', ru: 'Звук радио направлен' },
+    { ar: 'تم تحرير مسار صوت الراديو', en: 'Radio audio route released', ru: 'Маршрут звука радио освобождён' }
+  ];
+
+  function localizeRadioStatus(status) {
+    var raw = String(status || '').trim();
+    if (!raw) return '';
+    for (var i = 0; i < RADIO_STATUS_ENTRIES.length; i++) {
+      var item = RADIO_STATUS_ENTRIES[i];
+      if (raw === item.ar) return tri(item.ar, item.en, item.ru);
+    }
+    return raw;
   }
 
   function renderRadioBody(body) {
@@ -1935,14 +2100,18 @@
     var rotDeg = (-150 + pct * 300).toFixed(1);
 
     var freqDisplay = isDab ? 'DAB+' : (isAm ? String(r.freqKhz) : (r.freqKhz / 1000).toFixed(1));
-    var freqUnit = isDab ? 'Digital' : (isAm ? 'kHz' : 'MHz');
+    var freqUnit = isDab ? tri('رقمي', 'Digital', 'Цифровой') : (isAm ? 'kHz' : 'MHz');
     var allStations = (r.stations || []).slice().sort(function (a, b) { return a.freq - b.freq; });
     var favs = allStations.filter(function (s) { return !!s.favorite; });
     var activeStation = allStations.filter(function (s) { return s.freq === r.freqKhz; })[0] || null;
     var hasSavedName = !!(activeStation && activeStation.name && activeStation.name.trim());
     var activeName = hasSavedName
       ? activeStation.name.trim()
-      : (isDab ? 'DAB+ Digital' : (isAm ? 'AM Radio' : 'FM Stereo'));
+      : (isDab
+          ? tri('راديو رقمي DAB+', 'DAB+ Digital', 'Цифровое DAB+')
+          : (isAm
+              ? tri('راديو AM', 'AM Radio', 'Радио AM')
+              : tri('راديو FM استيريو', 'FM Stereo', 'Радио FM стерео')));
     var isCurrentFav = !!(activeStation && activeStation.favorite);
     var editorVisible = !!(radioEditorOpen || editingRadioName);
 
@@ -2004,7 +2173,7 @@
                   : '') +
               '</div>' +
               (!isDab ? '<div id="swst-r-suggestion-slot" class="swst-dial-sug-slot swst-sug-hidden"></div>' : '') +
-              '<div class="swst-signal-badge" dir="auto">' + escHtml(r.status || (ar ? 'راديو السيارة' : (ru ? 'Радио авто' : 'Car Radio'))).replace(/\s*•\s*/g, '<br>') + '</div>' +
+              '<div class="swst-signal-badge" dir="auto">' + escHtml(localizeRadioStatus(r.status || tri('راديو السيارة', 'Car Radio', 'Радио авто'))).replace(/\s*•\s*/g, '<br>') + '</div>' +
             '</div>' +
             (!isDab
               ? ('<span class="swst-dial-minmax min">' + (isAm ? '531' : '87.5') + '</span>' +
@@ -2429,9 +2598,11 @@
     }
 
     var stationName = card.title || (curStation && curStation.name) || (ar ? 'راديو الإنترنت' : (ru ? 'Онлайн радио' : 'Internet Radio'));
+    var artistText = String(card.artist || '').trim();
+    var artistIsDefault = !artistText || artistText === 'Internet Radio' || artistText === 'راديو الإنترنت' || artistText === 'Онлайн радио';
     var stationSub = (curStation && curStation.country)
-      ? (curStation.country + (card.artist && card.artist !== 'Internet Radio' ? (' · ' + card.artist) : (ar ? ' • بث مباشر' : (ru ? ' • Онлайн' : ' • Internet Radio'))))
-      : (card.artist || (ar ? 'بث إذاعي مباشر عبر الإنترنت' : (ru ? 'Прямой интернет-эфир' : 'Global Live Audio Stream')));
+      ? (curStation.country + (artistIsDefault ? tri(' • بث مباشر', ' • Internet Radio', ' • Онлайн') : (' · ' + artistText)))
+      : (artistText || tri('بث إذاعي مباشر عبر الإنترنت', 'Global Live Audio Stream', 'Прямой интернет-эфир'));
     var bitrateVal = (curStation && curStation.bitrate) ? Number(curStation.bitrate) : (card.bitrate ? Number(card.bitrate) : 0);
     var isCurFav = !!(curStation && curStation.favorite);
     var hubKey = normalizeLogoKey(stationName);
@@ -2523,7 +2694,7 @@
         '<div class="swst-inet-subbar">' +
           '<button type="button" class="swst-subpill' + (internetTab === 'favorites' ? ' active' : '') + '" data-itab="favorites">' + (ar ? 'المفضلة ★' : (ru ? 'Избранное ★' : 'Favorites ★')) + '</button>' +
           '<button type="button" class="swst-subpill' + (internetTab === 'recent' ? ' active' : '') + '" data-itab="recent">' + (ar ? 'الأخيرة' : (ru ? 'Недавние' : 'Recent')) + '</button>' +
-          (canInetSearch ? '<button type="button" class="swst-search-icon-btn' + (showInetSearch ? ' active' : '') + '" id="swst-inet-search-toggle" title="Search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' : '') +
+          (canInetSearch ? '<button type="button" class="swst-search-icon-btn' + (showInetSearch ? ' active' : '') + '" id="swst-inet-search-toggle" title="' + tri('بحث', 'Search', 'Поиск') + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' : '') +
         '</div>';
 
     if (internetTab === 'custom') {
@@ -2826,7 +2997,7 @@
         '<div class="swst-apps-subbar">' +
           '<div class="swst-section-label">🎵 ' + (ar ? 'تطبيقات الميديا (' + allApps.length + ')' : (ru ? 'Медиа приложения (' + allApps.length + ')' : 'Media Apps (' + allApps.length + ')')) + '</div>' +
           '<button type="button" class="swst-mini-btn swst-apps-refresh-btn" id="swst-apps-refresh" title="' + (ar ? 'تحديث قائمة التطبيقات' : (ru ? 'Обновить список' : 'Refresh Apps')) + '">↻ ' + (ar ? 'تحديث' : (ru ? 'Обн.' : 'Refresh')) + '</button>' +
-          '<button type="button" class="swst-search-icon-btn' + (showAppsSearch ? ' active' : '') + '" id="swst-apps-search-toggle" title="Search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' +
+          '<button type="button" class="swst-search-icon-btn' + (showAppsSearch ? ' active' : '') + '" id="swst-apps-search-toggle" title="' + tri('بحث', 'Search', 'Поиск') + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>' +
         '</div>' +
         (showAppsSearch
           ? ('<div class="swst-toolbar"><input type="text" class="swst-search-input" id="swst-apps-search" placeholder="' + (ar ? 'ابحث عن تطبيق ميديا...' : (ru ? 'Поиск приложения...' : 'Search media apps...')) + '" value="' + escHtml(appsQuery) + '"></div>')

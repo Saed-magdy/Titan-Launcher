@@ -34,6 +34,7 @@ public final class TelemetryCoordinator {
     private static final String TAG = "TitanTelemetry";
     private static final String PREF_HUB = "ShineHubPrefs";
     private static final long FUEL_POPUP_AUTO_CLOSE_MS = 20000L;
+    private static final long SPEED_POPUP_AUTO_CLOSE_MS = 10000L;
     private static final long BACKGROUND_FUEL_CHECK_MS = 15000L;
     private static final String[] TYRE_KEYS = { "fl", "fr", "rl", "rr" };
 
@@ -63,6 +64,9 @@ public final class TelemetryCoordinator {
     private Dialog mFuelWarningDialog;
     private SafetyOverlayView mSafetyOverlay;
     private FuelWarningVoice mFuelVoice;
+    // Set when the speed visual was dismissed (auto-dismiss, outside press or user
+    // action) so the next audio alert can bring the visual back.
+    private volatile boolean mSpeedAlertDismissed = false;
 
     public TelemetryCoordinator(Context context, CanBusClient canBusClient, Runnable clockSyncPushRunnable) {
         this.mAppCtx = context.getApplicationContext();
@@ -567,7 +571,16 @@ public final class TelemetryCoordinator {
                     Log.i(TAG, "Speed alert voice: over " + action.activeLimit + " km/h (road=" + action.isRoadLimit + ")");
                     playSpeedAlertSound(action.activeLimit, lang, true, null);
                 }
-                if (action.visualStateChanged) {
+                final boolean showSpeedVisual = action.visualStateChanged
+                        || action.speakVoice
+                        || (action.speakVoice && mSpeedAlertDismissed);
+                if (showSpeedVisual) {
+                    // A previous native overlay may have auto-dismissed without
+                    // clearing the reference; drop the stale handle so the
+                    // popup can be shown again (repeat every cooldown).
+                    if (mSafetyOverlay != null && !mSafetyOverlay.isShowing()) {
+                        mSafetyOverlay = null;
+                    }
                     MainActivity act = MainActivity.getActiveInstance();
                     if (action.visualActive) {
                         if (mSafetyOverlay == null && act != null && MainActivity.isUiForeground() && act.hasWebView()) {
@@ -587,11 +600,26 @@ public final class TelemetryCoordinator {
                                     true);
                             SafetyOverlayView overlay = null;
                             if (isOverlayPermissionGranted()) {
-                                overlay = SafetyOverlayView.show(mAppCtx, speedText, "",
-                                        speedAction, null, null, 12000L);
+                                overlay = SafetyOverlayView.show(mAppCtx, speedAlertTitle(lang), speedText,
+                                        speedAction, null, null, SPEED_POPUP_AUTO_CLOSE_MS);
                             }
                             if (overlay != null) {
                                 mSafetyOverlay = overlay;
+                                // Same lifecycle as the fuel/tyre overlay: clear the
+                                // reference when it auto-dismisses or is tapped away,
+                                // otherwise no popup would ever show again.
+                                overlay.setOnAutoDismiss(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        dismissSafetyOverlay();
+                                    }
+                                });
+                                overlay.setOnUserDismiss(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        dismissSafetyOverlay();
+                                    }
+                                });
                             } else {
                                 try {
                                     Toast.makeText(mAppCtx, speedText, Toast.LENGTH_SHORT).show();
@@ -602,6 +630,7 @@ public final class TelemetryCoordinator {
                         act.evalWebViewJs(
                                 "if (typeof window.hideSpeedAlert === 'function') { window.hideSpeedAlert(); }");
                     }
+                    mSpeedAlertDismissed = false;
                 }
             }
         });
@@ -629,10 +658,17 @@ public final class TelemetryCoordinator {
     }
 
     private void dismissSafetyOverlay() {
+        mSpeedAlertDismissed = true;
         if (mSafetyOverlay != null) {
             mSafetyOverlay.dismiss();
             mSafetyOverlay = null;
         }
+    }
+
+    /** Called by the WebView bridge when the driver dismisses the speed popup. */
+    public void dismissSpeedAlert() {
+        mSpeedAlertDismissed = true;
+        dismissSafetyOverlay();
     }
 
     private void dismissFuelWarningDialog() {
@@ -654,6 +690,12 @@ public final class TelemetryCoordinator {
             if (overlay != null) {
                 mSafetyOverlay = overlay;
                 overlay.setOnAutoDismiss(new Runnable() {
+                    @Override
+                    public void run() {
+                        dismissSafetyOverlay();
+                    }
+                });
+                overlay.setOnUserDismiss(new Runnable() {
                     @Override
                     public void run() {
                         dismissSafetyOverlay();
@@ -857,6 +899,12 @@ public final class TelemetryCoordinator {
         if ("ar".equals(lang)) return "حسناً";
         if ("ru".equals(lang)) return "ОК";
         return "OK";
+    }
+
+    private static String speedAlertTitle(String lang) {
+        if ("ar".equals(lang)) return "تنبيه السرعة";
+        if ("ru".equals(lang)) return "Превышение скорости";
+        return "Speed Alert";
     }
 
     private static String speedAlertText(int limit, String lang, boolean eastern, boolean forSpeech) {

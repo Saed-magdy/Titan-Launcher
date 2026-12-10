@@ -148,6 +148,46 @@ public final class DarkPanel {
         return showFlyout(ctx, panel, panelWidth, panelHeight, true);
     }
 
+    /**
+     * Proportional menu/dialog width: the smaller of a dp cap and a fraction
+     * of the screen width, so anchored popups stay modest on dense displays.
+     */
+    public static int menuWidth(Context ctx, int dpCap, float screenFrac) {
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int w = Math.min(CockpitLayout.dp(ctx, dpCap), Math.round(screenW * screenFrac));
+        return Math.max(CockpitLayout.dp(ctx, 240), w);
+    }
+
+    /**
+     * Shows the panel anchored to a screen rect (typically the long-pressed
+     * item): centered horizontally on the rect, clamped on-screen, placed
+     * below the rect when there is room and above it otherwise.
+     * estHeightPx approximates a WRAP_CONTENT panel height for the flip test.
+     */
+    public static Dialog showAnchored(Context ctx, View panel, int panelWidth, int panelHeight,
+                                      android.graphics.Rect anchor, int estHeightPx) {
+        if (anchor == null) return showFlyout(ctx, panel, panelWidth, panelHeight);
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        int contentH = CockpitLayout.contentBottom(screenH);
+        int sideMin = CockpitLayout.dp(ctx, 48);
+        int edge = CockpitLayout.dp(ctx, 16);
+        int w = panelWidth > 0 ? panelWidth
+                : Math.max(CockpitLayout.dp(ctx, 460),
+                        Math.min(Math.round(screenW * 0.62f), CockpitLayout.dp(ctx, 600)));
+        w = Math.min(w, Math.max(CockpitLayout.dp(ctx, 240), screenW - sideMin));
+        int estH = estHeightPx > 0 ? estHeightPx : CockpitLayout.dp(ctx, 320);
+        int cx = (anchor.left + anchor.right) / 2;
+        int left = Math.max(edge, Math.min(cx - w / 2, Math.max(edge, screenW - w - edge)));
+        int below = anchor.bottom + CockpitLayout.dp(ctx, 8);
+        int top = (below + estH <= contentH - edge)
+                ? below
+                : Math.max(edge, anchor.top - estH - CockpitLayout.dp(ctx, 8));
+        return showInternal(ctx, panel, true, w, panelHeight,
+                FluentTheme.ANIM_MENU_OPEN_MS, FluentTheme.ANIM_MENU_CLOSE_MS,
+                Gravity.TOP | Gravity.LEFT, top, 0, left);
+    }
+
     public static Dialog showFlyout(Context ctx, View panel, int panelWidth, int panelHeight, boolean cancelOutside) {
         return showInternal(ctx, panel, cancelOutside, panelWidth, panelHeight,
                 FluentTheme.ANIM_MENU_OPEN_MS, FluentTheme.ANIM_MENU_CLOSE_MS,
@@ -158,6 +198,15 @@ public final class DarkPanel {
                                        int panelWidth, int panelHeight,
                                        final int openMs, final int closeMs,
                                        int gravity, int topMarginDp, int bottomMarginDp) {
+        return showInternal(ctx, panel, cancelOutside, panelWidth, panelHeight,
+                openMs, closeMs, gravity, topMarginDp, bottomMarginDp, 0);
+    }
+
+    private static Dialog showInternal(Context ctx, final View panel, final boolean cancelOutside,
+                                       int panelWidth, int panelHeight,
+                                       final int openMs, final int closeMs,
+                                       int gravity, int topMarginDp, int bottomMarginDp,
+                                       int leftMarginPx) {
         final FrameLayout root = new FrameLayout(ctx);
         FluentTheme.applyDirection(root);
 
@@ -210,6 +259,7 @@ public final class DarkPanel {
         lp.gravity = gravity;
         if (topMarginDp > 0) lp.topMargin = topMarginDp;
         if (bottomMarginDp > 0) lp.bottomMargin = bottomMarginDp;
+        if (leftMarginPx > 0) lp.leftMargin = leftMarginPx;
         root.addView(panel, lp);
 
         if (finalW > 0) panel.setPivotX(finalW / 2f);

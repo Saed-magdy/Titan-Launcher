@@ -45,7 +45,9 @@ import java.util.Map;
  * Owns cockpit pages and their grid contents: AppWidgets, app shortcuts and folders.
  *
  * Layout rules:
- *  - 4 x 6 grid, computed from the real page size on every size change.
+ *  - 60 x 72 fine grid units (grid v3), computed from the real page size on
+ *    every size change. App/folder tiles use the same fixed span as the five
+ *    quick-app tiles on the 3D page (10 x 9 units).
  *  - The grid bottom never enters the 200px climate-bar band.
  *  - All positions are persisted in SharedPreferences "shine_widgets_v1".
  */
@@ -64,15 +66,15 @@ public class WidgetPageManager {
     private static final int HOST_ID = 0x5348;
     private static final int MAX_PAGES = 3; // Page 0 (3D) + max 2 extra Widget pages
     private static final int MAX_ITEMS = 60;
-    private static final int GRID_VERSION = 2;
-    private static final int COLS = 20;
-    private static final int ROWS = 24;
-    private static final int APP_COL_SPAN = 5;
-    private static final int APP_ROW_SPAN = 4;
-    private static final int DEFAULT_WIDGET_COLS = 20;
-    private static final int DEFAULT_WIDGET_ROWS = 8;
-    private static final int MIN_WIDGET_COLS = 3;
-    private static final int MIN_WIDGET_ROWS = 2;
+    private static final int GRID_VERSION = 3;
+    private static final int COLS = 60;
+    private static final int ROWS = 72;
+    private static final int APP_COL_SPAN = 10;
+    private static final int APP_ROW_SPAN = 9;
+    private static final int DEFAULT_WIDGET_COLS = 60;
+    private static final int DEFAULT_WIDGET_ROWS = 24;
+    private static final int MIN_WIDGET_COLS = 9;
+    private static final int MIN_WIDGET_ROWS = 6;
 
     public static final int REQ_BIND_WIDGET = 4401;
     public static final int REQ_CONFIGURE_WIDGET = 4402;
@@ -112,6 +114,7 @@ public class WidgetPageManager {
     private int mActiveIndex = 0;
     private int mActivePageId = 0;
     private int mEditItemId = 0;
+    private android.graphics.Rect mAddMenuAnchor = null;
 
     private float mScale = 1f;
     private int mLeft, mTop, mRight, mBottom, mGap, mCellW, mCellH;
@@ -226,7 +229,7 @@ public class WidgetPageManager {
         }
         int pageId = getPageId(mActiveIndex);
         int[] spot = findFreeSpanAndPos(pageId, colSpan, rowSpan);
-        if (spot == null) return;
+        if (spot == null) { showNoSpaceToast(); return; }
         GridItem it = new GridItem();
         it.type = GridItem.TYPE_TITAN_WIDGET;
         it.itemId = mNextItemId++;
@@ -250,6 +253,8 @@ public class WidgetPageManager {
             out.put(KEY_ITEMS, p.getString(KEY_ITEMS, "[]"));
             out.put(KEY_HOME_INDEX, p.getInt(KEY_HOME_INDEX, 0));
             out.put(KEY_HOME_ID, p.getInt(KEY_HOME_ID, 0));
+            out.put(KEY_NEXT_PAGE_ID, p.getInt(KEY_NEXT_PAGE_ID, 0));
+            out.put(KEY_NEXT_ITEM_ID, p.getInt(KEY_NEXT_ITEM_ID, 0));
             out.put(KEY_GRID_VERSION, p.getInt(KEY_GRID_VERSION, GRID_VERSION));
             return out.toString();
         } catch (Throwable t) {
@@ -266,6 +271,8 @@ public class WidgetPageManager {
             if (obj.has(KEY_ITEMS)) ed.putString(KEY_ITEMS, obj.getString(KEY_ITEMS));
             if (obj.has(KEY_HOME_INDEX)) ed.putInt(KEY_HOME_INDEX, obj.getInt(KEY_HOME_INDEX));
             if (obj.has(KEY_HOME_ID)) ed.putInt(KEY_HOME_ID, obj.getInt(KEY_HOME_ID));
+            if (obj.has(KEY_NEXT_PAGE_ID)) ed.putInt(KEY_NEXT_PAGE_ID, obj.getInt(KEY_NEXT_PAGE_ID));
+            if (obj.has(KEY_NEXT_ITEM_ID)) ed.putInt(KEY_NEXT_ITEM_ID, obj.getInt(KEY_NEXT_ITEM_ID));
             ed.putInt(KEY_GRID_VERSION, obj.optInt(KEY_GRID_VERSION, 1));
             ed.apply();
         } catch (Throwable ignored) {
@@ -542,7 +549,6 @@ public class WidgetPageManager {
             lockPager(mEditItemId != 0);
         }
         root.pageIndex = index;
-        root.canvas.removeAllViews();
         List<TitanBuiltInWidgetView> titanList = mPageTitanViews.get(spec.id);
         if (titanList == null) {
             titanList = new ArrayList<TitanBuiltInWidgetView>();
@@ -556,19 +562,99 @@ public class WidgetPageManager {
             if (it.pageId == spec.id) snapshot.add(it);
         }
 
+        // Incremental relayout: existing widget frames (native AppWidgetHostView
+        // and Titan built-ins with unchanged style) are reused IN PLACE - no
+        // detach/reattach, no recreation - so adding, removing, moving or
+        // resizing one item never reloads the other widgets. Only the
+        // affected item gets rebuilt / resized.
+        Map<Integer, View> existing = new HashMap<Integer, View>();
+        List<View> staleBars = new ArrayList<View>();
+        for (int i = 0; i < root.canvas.getChildCount(); i++) {
+            View child = root.canvas.getChildAt(i);
+            Object tag = child.getTag();
+            if (tag instanceof Integer) {
+                existing.put((Integer) tag, child);
+            } else if (tag instanceof String && ((String) tag).startsWith("edit_bar_")) {
+                staleBars.add(child);
+            }
+        }
+        for (View bar : staleBars) {
+            root.canvas.removeView(bar);
+        }
+
         for (GridItem it : snapshot) {
-            View v = buildItemView(it, root.canvas, titanList);
             int x = colToX(it.col);
             int y = rowToY(it.row);
             int w = spanToW(it.colSpan);
             int h = spanToH(it.rowSpan);
+            View v = existing.remove(it.itemId);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
             lp.leftMargin = x;
             lp.topMargin = y;
             lp.gravity = Gravity.TOP | Gravity.LEFT;
-            root.canvas.addView(v, lp);
+
+            View content0 = (v instanceof FrameLayout && ((FrameLayout) v).getChildCount() > 0)
+                    ? ((FrameLayout) v).getChildAt(0) : null;
+            boolean reusableNative = it.isWidget() && content0 instanceof AppWidgetHostView;
+            boolean reusableTitan = it.isTitanWidget() && content0 instanceof TitanBuiltInWidgetView
+                    && GridItem.normBgMode(it.titanBgMode).equals(
+                            ((TitanBuiltInWidgetView) content0).getBgMode())
+                    && GridItem.clampAlpha(it.titanBgAlpha)
+                            == ((TitanBuiltInWidgetView) content0).getBgAlpha()
+                    && (it.titanWidgetType == null ? "" : it.titanWidgetType).equals(
+                            ((TitanBuiltInWidgetView) content0).getWidgetType());
+            if (reusableNative || reusableTitan) {
+                FrameLayout frame = (FrameLayout) v;
+                int oldW = w, oldH = h;
+                ViewGroup.LayoutParams oldLp = frame.getLayoutParams();
+                if (oldLp != null) {
+                    oldW = oldLp.width;
+                    oldH = oldLp.height;
+                }
+                // Strip any edit controls from a previous edit session; the
+                // widget content (child 0) stays attached and untouched.
+                while (frame.getChildCount() > 1) {
+                    frame.removeViewAt(1);
+                }
+                frame.setBackground(null);
+                frame.setTranslationX(0f);
+                frame.setTranslationY(0f);
+                if (reusableNative) {
+                    if (oldW != w || oldH != h) {
+                        updateWidgetSizeForItem(it, (AppWidgetHostView) content0);
+                    }
+                } else {
+                    TitanBuiltInWidgetView tv = (TitanBuiltInWidgetView) content0;
+                    titanList.add(tv);
+                    if (mLastSnapshot != null) tv.update(mLastSnapshot);
+                }
+                // Move/resize in place: never detach or reattach the frame.
+                FrameLayout.LayoutParams curLp = (FrameLayout.LayoutParams) frame.getLayoutParams();
+                if (curLp == null) {
+                    root.canvas.addView(v, lp);
+                } else {
+                    curLp.width = w;
+                    curLp.height = h;
+                    curLp.leftMargin = x;
+                    curLp.topMargin = y;
+                    curLp.gravity = Gravity.TOP | Gravity.LEFT;
+                    frame.setLayoutParams(curLp);
+                }
+            } else {
+                if (v != null && v.getParent() == root.canvas) {
+                    root.canvas.removeView(v);
+                }
+                v = buildItemView(it, root.canvas, titanList);
+                root.canvas.addView(v, lp);
+            }
             if (it.itemId == mEditItemId && (it.isWidget() || it.isTitanWidget()) && v instanceof FrameLayout) {
                 attachWidgetEditControls(it, (FrameLayout) v, root.canvas);
+            }
+        }
+        // Items deleted since the last layout: drop their leftover frames.
+        for (View leftover : existing.values()) {
+            if (leftover.getParent() == root.canvas) {
+                root.canvas.removeView(leftover);
             }
         }
     }
@@ -629,7 +715,7 @@ public class WidgetPageManager {
 
     private int[] findFreeSpanAndPos(int pageId, int prefCs, int prefRs) {
         int[][] candidates = new int[][]{
-                {prefCs, prefRs}, {20, 8}, {20, 4}, {15, 8}, {10, 8}, {15, 4}, {10, 4}, {5, 4}
+                {prefCs, prefRs}, {60, 24}, {60, 12}, {45, 24}, {30, 24}, {45, 12}, {30, 12}, {15, 12}
         };
         for (int[] cand : candidates) {
             int cs = clamp(cand[0], 1, COLS);
@@ -646,7 +732,7 @@ public class WidgetPageManager {
         if (pkg == null || pkg.isEmpty()) return;
         int pageId = getPageId(mActiveIndex);
         int[] spot = findFreeCell(pageId, APP_COL_SPAN, APP_ROW_SPAN);
-        if (spot == null) return;
+        if (spot == null) { showNoSpaceToast(); return; }
 
         GridItem it = new GridItem();
         it.type = GridItem.TYPE_APP;
@@ -669,7 +755,7 @@ public class WidgetPageManager {
         if (apps == null || apps.size() < 2) return;
         int pageId = getPageId(mActiveIndex);
         int[] spot = findFreeCell(pageId, APP_COL_SPAN, APP_ROW_SPAN);
-        if (spot == null) return;
+        if (spot == null) { showNoSpaceToast(); return; }
 
         GridItem it = new GridItem();
         it.type = GridItem.TYPE_FOLDER;
@@ -680,7 +766,7 @@ public class WidgetPageManager {
         it.row = spot[1];
         it.colSpan = APP_COL_SPAN;
         it.rowSpan = APP_ROW_SPAN;
-        it.folderName = name == null || name.trim().isEmpty() ? "Folder" : name.trim();
+        it.folderName = name == null || name.trim().isEmpty() ? "" : name.trim();
         it.apps.addAll(apps);
         mItems.add(it);
         save();
@@ -801,6 +887,7 @@ public class WidgetPageManager {
         int pageId = getPageId(mActiveIndex);
         int[] spot = findFreeSpanAndPos(pageId, DEFAULT_WIDGET_COLS, DEFAULT_WIDGET_ROWS);
         if (spot == null) {
+            showNoSpaceToast();
             safeDeleteWidgetId(widgetId);
             return;
         }
@@ -854,6 +941,15 @@ public class WidgetPageManager {
                     mActivity, item.titanWidgetType, mTitanHost, item.titanBgMode, item.titanBgAlpha);
             if (titanList != null) titanList.add(tv);
             if (mLastSnapshot != null) tv.update(mLastSnapshot);
+            // Design reference = this type's default span size (fine units);
+            // the card then fit-scales its content to the actual bounds.
+            {
+                int defC = 60, defR = 24;
+                String tt = item.titanWidgetType == null ? "" : item.titanWidgetType;
+                if ("fuel".equals(tt)) defC = 30;
+                else if ("controls".equals(tt)) defR = 12;
+                tv.setDesignSize(spanToW(defC), spanToH(defR));
+            }
             // Clock & Weather + Vehicle Health cards render their content at double size (user request).
             if ("clock_weather".equals(item.titanWidgetType) || "health".equals(item.titanWidgetType)) {
                 tv.setContentScale(2f);
@@ -884,7 +980,7 @@ public class WidgetPageManager {
         AppWidgetProviderInfo info = mAwm.getAppWidgetInfo(item.appWidgetId);
         if (info == null) {
             TextView tv = new TextView(mActivity);
-            tv.setText("Widget unavailable");
+            tv.setText(FluentTheme.t("widget_unavailable"));
             tv.setTextColor(Color.parseColor("#9E9E9E"));
             tv.setTextSize(12f);
             tv.setGravity(Gravity.CENTER);
@@ -915,6 +1011,22 @@ public class WidgetPageManager {
         }
     }
 
+    /** Same size math as widget creation: span size minus the provider's default padding. */
+    private void updateWidgetSizeForItem(GridItem item, AppWidgetHostView host) {
+        int w = spanToW(item.colSpan);
+        int h = spanToH(item.rowSpan);
+        try {
+            ComponentName cn = ComponentName.unflattenFromString(item.provider);
+            Rect pad = AppWidgetHostView.getDefaultPaddingForWidget(mActivity, cn, null);
+            if (pad != null) {
+                w = Math.max(40, w - pad.left - pad.right);
+                h = Math.max(40, h - pad.top - pad.bottom);
+            }
+        } catch (Throwable ignored) {
+        }
+        updateWidgetSizeOptions(item.appWidgetId, host, w, h);
+    }
+
     private void updateWidgetSizeOptions(int appWidgetId, AppWidgetHostView host,
                                          int wPx, int hPx) {
         float density = mActivity.getResources().getDisplayMetrics().density;
@@ -940,57 +1052,12 @@ public class WidgetPageManager {
 
     // ------------------------------------------------------- widget gestures
 
-    private void attachWidgetLongPress(final GridItem item, final FrameLayout frame) {
-        frame.setOnTouchListener(new View.OnTouchListener() {
-            private float downX, downY;
-            private boolean fired = false;
-            private final Runnable longPress = new Runnable() {
-                @Override
-                public void run() {
-                    if (mEditItemId == item.itemId) return;
-                    fired = true;
-                    try {
-                        frame.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    } catch (Throwable ignored) {
-                    }
-                    mEditItemId = item.itemId;
-                    relayoutActive();
-                }
-            };
-
-            @Override
-            public boolean onTouch(View v, MotionEvent ev) {
-                int action = ev.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = ev.getRawX();
-                    downY = ev.getRawY();
-                    fired = false;
-                    mUi.removeCallbacks(longPress);
-                    mUi.postDelayed(longPress, 600L);
-                } else if (action == MotionEvent.ACTION_MOVE) {
-                    if (Math.abs(ev.getRawX() - downX) > 24f
-                            || Math.abs(ev.getRawY() - downY) > 24f) {
-                        mUi.removeCallbacks(longPress);
-                    }
-                } else if (action == MotionEvent.ACTION_UP
-                        || action == MotionEvent.ACTION_CANCEL) {
-                    mUi.removeCallbacks(longPress);
-                    if (fired) {
-                        fired = false;
-                        return true;
-                    }
-                }
-                return false;
-            }
-        });
-    }
-
     private void attachWidgetEditControls(final GridItem item, final FrameLayout frame, final FrameLayout pageCanvas) {
         lockPager(true);
         GradientDrawable editBg = new GradientDrawable();
         editBg.setColor(Color.TRANSPARENT);
         editBg.setCornerRadius(16f * mScale);
-        editBg.setStroke(Math.max(2, Math.round(2f * mScale)), FluentTheme.accent());
+        editBg.setStroke(Math.max(1, Math.round(1.5f * mScale)), FluentTheme.accent());
         frame.setBackground(editBg);
 
         final View move = new View(mActivity);
@@ -1141,14 +1208,11 @@ public class WidgetPageManager {
         };
         move.setOnTouchListener(drag);
 
+        // Classic minimal resize grips: four small corner squares only.
         addHandle(frame, item, Gravity.BOTTOM | Gravity.RIGHT, 1, 1);
         addHandle(frame, item, Gravity.TOP | Gravity.LEFT, -1, -1);
         addHandle(frame, item, Gravity.BOTTOM | Gravity.LEFT, -1, 1);
         addHandle(frame, item, Gravity.TOP | Gravity.RIGHT, 1, -1);
-        addHandle(frame, item, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 1, 0);
-        addHandle(frame, item, Gravity.CENTER_VERTICAL | Gravity.LEFT, -1, 0);
-        addHandle(frame, item, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 1);
-        addHandle(frame, item, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, -1);
     }
 
     private void positionEditBar(View bar, GridItem it, int barW, int barH) {
@@ -1169,23 +1233,51 @@ public class WidgetPageManager {
         bar.setLayoutParams(lp);
     }
 
+    private void showNoSpaceToast() {
+        try {
+            android.widget.Toast.makeText(mActivity, FluentTheme.t("grid_no_space"),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Per-type minimum spans (fine units) so Titan content stays readable. */
+    private int minSpanColsFor(GridItem it) {
+        if (it != null && it.isTitanWidget()) {
+            String t = it.titanWidgetType == null ? "" : it.titanWidgetType;
+            if ("fuel".equals(t)) return 24;
+            return 30;
+        }
+        return MIN_WIDGET_COLS;
+    }
+
+    private int minSpanRowsFor(GridItem it) {
+        if (it != null && it.isTitanWidget()) {
+            String t = it.titanWidgetType == null ? "" : it.titanWidgetType;
+            if ("controls".equals(t)) return 9;
+            return 12;
+        }
+        return MIN_WIDGET_ROWS;
+    }
+
     private void addHandle(final FrameLayout frame, final GridItem item,
                            int gravity, final int hx, final int hy) {
-        // Invisible 48dp touch hitbox housing a sleek minimal Windows 11 visual grip
+        // Small classic corner grip: square hitbox housing a minimal square visual.
         FrameLayout hitbox = new FrameLayout(mActivity);
         hitbox.setBackgroundColor(Color.TRANSPARENT);
-        int hitSize = Math.max(CockpitLayout.dp(mActivity, 44), Math.round(44f * mScale));
+        int hitSize = Math.max(CockpitLayout.dp(mActivity, 32), Math.round(32f * mScale));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(hitSize, hitSize);
         lp.gravity = gravity;
 
         View visual = new View(mActivity);
         FrameLayout.LayoutParams vlp;
         if (hx != 0 && hy != 0) {
-            int dot = CockpitLayout.dp(mActivity, 16);
+            int dot = CockpitLayout.dp(mActivity, 14);
             GradientDrawable dotBg = new GradientDrawable();
-            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setShape(GradientDrawable.RECTANGLE);
+            dotBg.setCornerRadius(CockpitLayout.dp(mActivity, 3));
             dotBg.setColor(FluentTheme.bgPanel());
-            dotBg.setStroke(Math.max(2, CockpitLayout.dp(mActivity, 2.5f)), FluentTheme.accent());
+            dotBg.setStroke(Math.max(1, CockpitLayout.dp(mActivity, 1.5f)), FluentTheme.accent());
             visual.setBackground(dotBg);
             vlp = new FrameLayout.LayoutParams(dot, dot, Gravity.CENTER);
         } else if (hx == 0) {
@@ -1210,6 +1302,7 @@ public class WidgetPageManager {
         hitbox.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
             private int startCol, startRow, startCs, startRs;
+            private int minCs, minRs;
 
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
@@ -1224,6 +1317,8 @@ public class WidgetPageManager {
                     startRow = item.row;
                     startCs = item.colSpan;
                     startRs = item.rowSpan;
+                    minCs = minSpanColsFor(item);
+                    minRs = minSpanRowsFor(item);
                     return true;
                 } else if (action == MotionEvent.ACTION_MOVE) {
                     float dx = ev.getRawX() - downX;
@@ -1237,15 +1332,15 @@ public class WidgetPageManager {
                     int newRs = startRs;
 
                     if (hx > 0) {
-                        newCs = clamp(startCs + dcs, MIN_WIDGET_COLS, COLS - startCol);
+                        newCs = clamp(startCs + dcs, minCs, COLS - startCol);
                     } else if (hx < 0) {
-                        newCol = clamp(startCol + dcs, 0, startCol + startCs - MIN_WIDGET_COLS);
+                        newCol = clamp(startCol + dcs, 0, startCol + startCs - minCs);
                         newCs = startCol + startCs - newCol;
                     }
                     if (hy > 0) {
-                        newRs = clamp(startRs + drs, MIN_WIDGET_ROWS, ROWS - startRow);
+                        newRs = clamp(startRs + drs, minRs, ROWS - startRow);
                     } else if (hy < 0) {
-                        newRow = clamp(startRow + drs, 0, startRow + startRs - MIN_WIDGET_ROWS);
+                        newRow = clamp(startRow + drs, 0, startRow + startRs - minRs);
                         newRs = startRow + startRs - newRow;
                     }
 
@@ -1262,8 +1357,7 @@ public class WidgetPageManager {
                     if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
                     if (item.isWidget() && (startCs != item.colSpan || startRs != item.rowSpan)
                             && frame.getChildCount() > 0 && frame.getChildAt(0) instanceof AppWidgetHostView) {
-                        updateWidgetSizeOptions(item.appWidgetId, (AppWidgetHostView) frame.getChildAt(0),
-                                spanToW(item.colSpan), spanToH(item.rowSpan));
+                        updateWidgetSizeForItem(item, (AppWidgetHostView) frame.getChildAt(0));
                     }
                     commitLayout();
                     return true;
@@ -1404,9 +1498,14 @@ public class WidgetPageManager {
                             dragging = false;
                             lockPager(false);
                             if (item.isApp()) {
-                                showAppMenu(item);
+                                // Anchor at the finger itself so the menu pops
+                                // right beside the press point, within easy reach.
+                                int touchX = Math.round(ev.getRawX());
+                                int touchY = Math.round(ev.getRawY());
+                                showAppMenu(item, new android.graphics.Rect(
+                                        touchX - 1, touchY - 1, touchX + 1, touchY + 1));
                             } else {
-                                confirmRemove(item);
+                                confirmRemove(item, frame);
                             }
                             return true;
                         }
@@ -1416,7 +1515,7 @@ public class WidgetPageManager {
                         return true;
                     }
                     if (!longFired && action == MotionEvent.ACTION_UP) {
-                        if (item.isFolder()) openFolder(item);
+                        if (item.isFolder()) openFolder(item, frame);
                         else launchApp(item.packageName, item.activityName);
                         return true;
                     }
@@ -1492,7 +1591,15 @@ public class WidgetPageManager {
                 relayoutActive();
                 return;
             }
-            // widget or folder on folder -> reject
+            // widget or folder on folder -> place at the nearest free spot
+            // aligned with the item it landed on, instead of snapping back.
+            int[] aligned = findNearestAlignedSpot(dragged, centerCol, centerRow, hit);
+            if (aligned != null) {
+                dragged.col = aligned[0];
+                dragged.row = aligned[1];
+                save();
+                relayoutActive();
+            }
             return;
         }
 
@@ -1502,8 +1609,61 @@ public class WidgetPageManager {
             dragged.col = destCol;
             dragged.row = destRow;
             save();
+        } else {
+            // Partial overlap: settle at the nearest free spot aligned with
+            // the app it collided with, rather than returning to the origin.
+            GridItem conflict = findOverlappingItem(mActivePageId, dragged, destCol, destRow,
+                    dragged.colSpan, dragged.rowSpan);
+            int[] aligned = findNearestAlignedSpot(dragged, destCol, destRow, conflict);
+            if (aligned != null) {
+                dragged.col = aligned[0];
+                dragged.row = aligned[1];
+                save();
+            }
         }
         relayoutActive();
+    }
+
+    private GridItem findOverlappingItem(int pageId, GridItem ignore, int c, int r, int cs, int rs) {
+        for (GridItem it : mItems) {
+            if (it == ignore || it.pageId != pageId) continue;
+            if (c < it.col + it.colSpan && c + cs > it.col
+                    && r < it.row + it.rowSpan && r + rs > it.row) {
+                return it;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Nearest free placement aligned edge-to-edge with {@code ref} (its four
+     * sides first, then its four corners), scored by distance to the drop intent.
+     */
+    private int[] findNearestAlignedSpot(GridItem dragged, int intentCol, int intentRow, GridItem ref) {
+        if (dragged == null || ref == null) return null;
+        int[][] cand = new int[][]{
+                {ref.col + ref.colSpan, ref.row},
+                {ref.col - dragged.colSpan, ref.row},
+                {ref.col, ref.row + ref.rowSpan},
+                {ref.col, ref.row - dragged.rowSpan},
+                {ref.col + ref.colSpan, ref.row + ref.rowSpan},
+                {ref.col - dragged.colSpan, ref.row + ref.rowSpan},
+                {ref.col + ref.colSpan, ref.row - dragged.rowSpan},
+                {ref.col - dragged.colSpan, ref.row - dragged.rowSpan},
+        };
+        int[] best = null;
+        int bestDist = Integer.MAX_VALUE;
+        for (int[] p : cand) {
+            int c = p[0], r = p[1];
+            if (c < 0 || r < 0 || c + dragged.colSpan > COLS || r + dragged.rowSpan > ROWS) continue;
+            if (overlapsAny(dragged.pageId, dragged, c, r, dragged.colSpan, dragged.rowSpan)) continue;
+            int d = Math.abs(c - intentCol) + Math.abs(r - intentRow);
+            if (d < bestDist) {
+                bestDist = d;
+                best = new int[]{c, r};
+            }
+        }
+        return best;
     }
 
     private void mergeIntoFolder(GridItem source, GridItem target) {
@@ -1516,7 +1676,7 @@ public class WidgetPageManager {
         folder.row = target.row;
         folder.colSpan = APP_COL_SPAN;
         folder.rowSpan = APP_ROW_SPAN;
-        folder.folderName = "Folder";
+        folder.folderName = "";
         folder.apps.add(new GridItem.FolderApp(
                 target.packageName, target.activityName, target.label));
         folder.apps.add(new GridItem.FolderApp(
@@ -1549,7 +1709,41 @@ public class WidgetPageManager {
         return false;
     }
 
-    private void openFolder(final GridItem folder) {
+    /** Takes (and clears) the anchor point of the last empty-page long-press. */
+    public android.graphics.Rect consumeAddMenuAnchor() {
+        android.graphics.Rect r = mAddMenuAnchor;
+        mAddMenuAnchor = null;
+        return r;
+    }
+
+    /** Screen rect of a page item view, for anchoring its popup/menu. */
+    private static android.graphics.Rect screenRectOf(View v) {
+        if (v == null) return null;
+        try {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            return new android.graphics.Rect(loc[0], loc[1],
+                    loc[0] + v.getWidth(), loc[1] + v.getHeight());
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Turns a folder that is down to its last app into that app, in place. */
+    private void dissolveFolderInPlace(GridItem f) {
+        if (f == null || !f.isFolder() || f.apps.size() != 1) return;
+        GridItem.FolderApp only = f.apps.get(0);
+        f.type = GridItem.TYPE_APP;
+        f.packageName = only.packageName;
+        f.activityName = only.activityName;
+        f.label = only.label == null ? "" : only.label;
+        f.folderName = "";
+        f.apps.clear();
+        f.colSpan = APP_COL_SPAN;
+        f.rowSpan = APP_ROW_SPAN;
+    }
+
+    private void openFolder(final GridItem folder, View anchorView) {
         FolderPopup popup = new FolderPopup(mActivity, folder, !mLayoutLocked, new FolderPopup.Listener() {
             @Override
             public void onRename(String newName) {
@@ -1567,6 +1761,8 @@ public class WidgetPageManager {
             public void onRemoveApp(GridItem.FolderApp app) {
                 if (folder.apps.isEmpty()) {
                     mItems.remove(folder);
+                } else if (folder.apps.size() == 1) {
+                    dissolveFolderInPlace(folder);
                 }
                 save();
                 relayoutActive();
@@ -1577,7 +1773,7 @@ public class WidgetPageManager {
                 save();
                 relayoutActive();
             }
-        });
+        }, screenRectOf(anchorView));
         popup.show();
     }
 
@@ -1775,12 +1971,13 @@ public class WidgetPageManager {
         panel.addView(okBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(mActivity, 54)));
 
-        holder[0] = DarkPanel.show(mActivity, panel, true,
-                CockpitLayout.dp(mActivity, 500), ViewGroup.LayoutParams.WRAP_CONTENT);
+        holder[0] = DarkPanel.showAnchored(mActivity, panel, DarkPanel.menuWidth(mActivity, 420, 0.55f),
+                ViewGroup.LayoutParams.WRAP_CONTENT, screenRectOf(frame),
+                CockpitLayout.dp(mActivity, 320));
     }
 
     /** Windows 11-style context menu for app shortcuts on the widget page. */
-    private void showAppMenu(final GridItem item) {
+    private void showAppMenu(final GridItem item, android.graphics.Rect anchor) {
         if (item == null || !item.isApp()) return;
         String label = (item.label == null || item.label.trim().isEmpty())
                 ? AppIconCache.getLabel(mActivity, item.packageName, item.activityName)
@@ -1809,11 +2006,11 @@ public class WidgetPageManager {
                         }
                         removeItem(item);
                     }
-                });
+                }, anchor);
     }
 
     /** Small confirmation shown after a long-press that did not turn into a drag. */
-    private void confirmRemove(final GridItem item) {
+    private void confirmRemove(final GridItem item, View anchorView) {
         if (mLayoutLocked) {
             android.widget.Toast.makeText(mActivity, FluentTheme.t("layout_locked"), android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -1829,13 +2026,14 @@ public class WidgetPageManager {
                     : item.label));
         name.setText(label);
         name.setTextColor(FluentTheme.text());
-        name.setTextSize(15f);
+        name.setTextSize(20f);
+        name.setTypeface(FluentTheme.typeface(mActivity, false));
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        int pad = CockpitLayout.dp(mActivity, 10);
+        int pad = CockpitLayout.dp(mActivity, 12);
         name.setPadding(pad, pad, pad, pad);
         panel.addView(name, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(mActivity, 48)));
+                ViewGroup.LayoutParams.MATCH_PARENT, CockpitLayout.dp(mActivity, 60)));
 
         LinearLayout row = new LinearLayout(mActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1848,7 +2046,8 @@ public class WidgetPageManager {
         TextView cancel = new TextView(mActivity);
         cancel.setText(FluentTheme.t("cancel"));
         cancel.setTextColor(FluentTheme.text());
-        cancel.setTextSize(14f);
+        cancel.setTextSize(18f);
+        cancel.setTypeface(FluentTheme.typeface(mActivity, true));
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(FluentTheme.interactiveSurface(mActivity, FluentTheme.bgRow(),
                 FluentTheme.RADIUS_CONTROL, FluentTheme.border()));
@@ -1859,14 +2058,15 @@ public class WidgetPageManager {
             }
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                CockpitLayout.dp(mActivity, 110), CockpitLayout.dp(mActivity, 50));
+                CockpitLayout.dp(mActivity, 140), CockpitLayout.dp(mActivity, 56));
         clp.setMarginEnd(CockpitLayout.dp(mActivity, 10));
         row.addView(cancel, clp);
 
         TextView del = new TextView(mActivity);
         del.setText(FluentTheme.t("remove"));
         del.setTextColor(Color.WHITE);
-        del.setTextSize(14f);
+        del.setTextSize(18f);
+        del.setTypeface(FluentTheme.typeface(mActivity, true));
         del.setGravity(Gravity.CENTER);
         del.setBackground(FluentTheme.interactiveSurface(mActivity, FluentTheme.danger(),
                 FluentTheme.RADIUS_CONTROL, 0));
@@ -1878,12 +2078,19 @@ public class WidgetPageManager {
             }
         });
         row.addView(del, new LinearLayout.LayoutParams(
-                CockpitLayout.dp(mActivity, 130), CockpitLayout.dp(mActivity, 52)));
+                CockpitLayout.dp(mActivity, 156), CockpitLayout.dp(mActivity, 56)));
 
         panel.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        holder[0] = DarkPanel.show(mActivity, panel, true);
+        android.graphics.Rect anchorRect = screenRectOf(anchorView);
+        if (anchorRect != null) {
+            holder[0] = DarkPanel.showAnchored(mActivity, panel, DarkPanel.menuWidth(mActivity, 440, 0.58f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT, anchorRect,
+                    CockpitLayout.dp(mActivity, 190));
+        } else {
+            holder[0] = DarkPanel.show(mActivity, panel, true);
+        }
     }
 
     // ------------------------------------------------------------- pager lock
@@ -1977,6 +2184,9 @@ public class WidgetPageManager {
                     android.widget.Toast.makeText(mActivity, FluentTheme.t("layout_locked"), android.widget.Toast.LENGTH_SHORT).show();
                     return;
                 }
+                mAddMenuAnchor = new android.graphics.Rect(
+                        Math.round(downX) - 1, Math.round(downY) - 1,
+                        Math.round(downX) + 1, Math.round(downY) + 1);
                 if (mListener != null) mListener.onRequestAddMenu(pageIndex);
             }
         };
@@ -2147,7 +2357,9 @@ public class WidgetPageManager {
             mPages.add(new PageSpec(mNextPageId++, CockpitPager.TYPE_WIDGET));
         }
 
-        boolean needsMigration = sp.getInt(KEY_GRID_VERSION, 1) < GRID_VERSION;
+        final int savedGridVer = sp.getInt(KEY_GRID_VERSION, 1);
+        final boolean migV1toV2 = savedGridVer < 2;
+        final boolean needsMigration = savedGridVer < GRID_VERSION;
         try {
             String rawItems = sp.getString(KEY_ITEMS, "[]");
             JSONArray arr = new JSONArray(rawItems);
@@ -2160,11 +2372,15 @@ public class WidgetPageManager {
                     continue;
                 }
                 it.page = idx;
-                if (needsMigration) {
-                    it.col *= 5;
-                    it.colSpan *= 5;
-                    it.row *= 4;
-                    it.rowSpan *= 4;
+                if (it.isApp() || it.isFolder()) {
+                    // Positions scale into fine units; the tile itself takes the
+                    // fixed quick-app span (smaller than the pre-v3 tile).
+                    if (migV1toV2) { it.col *= 15; it.row *= 12; }
+                    else if (needsMigration) { it.col *= 3; it.row *= 3; }
+                    if (needsMigration) { it.colSpan = APP_COL_SPAN; it.rowSpan = APP_ROW_SPAN; }
+                } else {
+                    if (migV1toV2) { it.col *= 5; it.colSpan *= 5; it.row *= 4; it.rowSpan *= 4; }
+                    if (needsMigration) { it.col *= 3; it.colSpan *= 3; it.row *= 3; it.rowSpan *= 3; }
                 }
                 int minCols = (it.isApp() || it.isFolder()) ? APP_COL_SPAN : MIN_WIDGET_COLS;
                 int minRows = (it.isApp() || it.isFolder()) ? APP_ROW_SPAN : MIN_WIDGET_ROWS;
@@ -2172,6 +2388,10 @@ public class WidgetPageManager {
                 it.rowSpan = clamp(it.rowSpan, minRows, ROWS);
                 it.col = clamp(it.col, 0, COLS - it.colSpan);
                 it.row = clamp(it.row, 0, ROWS - it.rowSpan);
+                // A folder holding a single app dissolves into that app (same cell).
+                if (it.isFolder() && it.apps.size() == 1) {
+                    dissolveFolderInPlace(it);
+                }
                 mItems.add(it);
             }
         } catch (Throwable e) {

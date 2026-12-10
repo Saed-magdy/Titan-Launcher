@@ -487,6 +487,45 @@ public final class FluentTheme {
         if ("app_info_failed".equals(key))   return ar ? "تعذر فتح معلومات التطبيق" : (ru ? "Не удалось открыть сведения" : "Could not open app info");
         if ("app_not_found".equals(key))     return ar ? "التطبيق غير مثبت" : (ru ? "Приложение не установлено" : "App not installed");
         if ("uninstall_failed".equals(key))  return ar ? "تعذر إلغاء تثبيت التطبيق" : (ru ? "Не удалось удалить приложение" : "Could not uninstall app");
+        if ("updater_unavailable".equals(key))      return ar ? "تعذر معرفة إصدار اللانشر الحالي." : (ru ? "Не удалось определить текущее издание лаунчера." : "Could not determine the current launcher version.");
+        if ("updater_up_to_date".equals(key))      return ar ? "اللانشر على أحدث إصدار بالفعل" : (ru ? "Лаунчер уже на последней версии" : "Titan Launcher is already up to date");
+        if ("updater_new_available".equals(key))    return ar ? "يتوفر إصدار جديد على GitHub" : (ru ? "Доступна новая версия на GitHub" : "A new version is available on GitHub");
+        if ("updater_install_file_missing".equals(key)) return ar ? "ملف التثبيت غير مرفق بعد." : (ru ? "Установочный файл не прикреплён." : "The installer file is not attached yet.");
+        if ("updater_new_available_title".equals(key)) return ar ? "🚀 تحديث جديد متاح" : (ru ? "🚀 Доступна новая версия" : "🚀 New version available");
+        if ("updater_new_available_body".equals(key)) return ar ? "الإصدار الحالي: v{0}  •  الجديد: v{1}\n\nملاحظات الإصدار:\n\n{2}\n\nهل تريد تنزيل التحديث وتثبيته الآن؟" : (ru ? "Текущая версия: v{0}  •  Новая: v{1}\n\nЗаметки релиза:\n\n{2}\n\nЗагрузить и установить обновление сейчас?" : "Current version: v{0}  •  New: v{1}\n\nRelease notes:\n\n{2}\n\nDo you want to download and install the update now?");
+        if ("updater_update_now".equals(key))       return ar ? "تحديث الآن" : (ru ? "Обновить" : "Update now");
+        if ("updater_later".equals(key))           return ar ? "لاحقاً" : (ru ? "Позже" : "Later");
+        if ("updater_check_failed".equals(key))    return ar ? "تعذر الاتصال بـ GitHub للتحقق من التحديثات." : (ru ? "Не удалось подключиться к GitHub для проверки обновлений." : "Could not reach GitHub to check for updates.");
+        if ("updater_check_error".equals(key))     return ar ? "خطأ في فحص التحديثات، تأكد من الاتصال بالإنترنت." : (ru ? "Ошибка проверки обновлений, проверьте подключение к интернету." : "Update check error, make sure you are online.");
+        if ("updater_download_started".equals(key)) return ar ? "بدأ تنزيل التحديث في الخلفية..." : (ru ? "Началась загрузка обновления в фоне..." : "Update download started in background...");
+        if ("updater_downloading".equals(key))     return ar ? "جاري تنزيل التحديث الجديد..." : (ru ? "Загрузка нового обновления..." : "Downloading new update...");
+        if ("updater_download_failed".equals(key)) return ar ? "فشل تنزيل التحديث، حاول مرة أخرى." : (ru ? "Не удалось загрузить обновление, попробуйте ещё раз." : "Update download failed, please try again.");
+        if ("updater_download_not_found".equals(key)) return ar ? "تعذر العثور على ملف التحديث بعد التنزيل." : (ru ? "Не удалось найти файл обновления после загрузки." : "Could not find the update file after download.");
+        if ("updater_install_permission".equals(key)) return ar ? "اسمح للانشر بتثبيت التطبيقات ثم اضغط تحديث مرة أخرى." : (ru ? "Разрешите установку неизвестных приложений, затем нажмите «Обновить» ещё раз." : "Allow Titan Launcher to install unknown apps, then press Update again.");
+        if ("updater_download_complete".equals(key)) return ar ? "اكتمل التنزيل! جاري فتح التثبيت..." : (ru ? "Загрузка завершена! Запускаем установку..." : "Download complete! Starting install...");
+        if ("updater_download_start_failed".equals(key)) return ar ? "فشل بدء التنزيل." : (ru ? "Не удалось начать загрузку." : "Failed to start download.");
+        if ("updater_download_progress_title".equals(key)) return ar ? "جاري تنزيل Titan Launcher" : (ru ? "Загрузка Titan Launcher" : "Downloading Titan Launcher");
+        if ("updater_download_service_missing".equals(key)) return ar ? "خدمة DownloadManager غير متاحة في النظام" : (ru ? "Сервис DownloadManager недоступен в системе" : "DownloadManager service is not available on this device");
+        if ("trunk_refused_moving".equals(key)) return ar ? "لا يمكن فتح الشنطة أثناء سير السيارة" : (ru ? "Багажник можно открыть только при остановленной машине" : "Trunk can only be opened when the car is stopped");
+        if ("trunk_refused_speed_unknown".equals(key)) return ar ? "تعذر قراءة سرعة السيارة الآن، حاول مرة أخرى بعد لحظات" : (ru ? "Не удалось прочитать скорость автомобиля. Попробуйте ещё раз через несколько секунд." : "Can't read the car's speed right now. Please try again in a moment");
+        if ("grid_no_space".equals(key)) return ar ? "لا توجد مساحة فارغة كافية في هذه الصفحة" : (ru ? "На этой странице недостаточно свободного места" : "Not enough empty space on this page");
+        if ("widget_unavailable".equals(key)) return ar ? "الويدجت غير متاح" : (ru ? "Виджет недоступен" : "Widget unavailable");
+        if ("source_local".equals(key)) return ar ? "USB" : (ru ? "USB" : "USB");
+        if ("source_bluetooth".equals(key)) return ar ? "بلوتوث" : (ru ? "Bluetooth" : "Bluetooth");
+        if ("source_car_radio".equals(key)) return ar ? "راديو السيارة" : (ru ? "Радио авто" : "Car Radio");
+        if ("source_internet".equals(key)) return ar ? "راديو إنترنت" : (ru ? "Интернет-радио" : "Internet Radio");
+        if ("source_external".equals(key)) return ar ? "تطبيقات الوسائط" : (ru ? "Медиа приложения" : "Media Apps");
+        if ("source_sub_local".equals(key)) return ar ? "وسائط محلية" : (ru ? "Локальные медиа" : "Local media");
+        if ("source_sub_bluetooth".equals(key)) return ar ? "صوت الهاتف" : (ru ? "Аудио телефона" : "Phone audio");
+        if ("source_sub_car_radio".equals(key)) return ar ? "FM / AM" : (ru ? "FM / AM" : "FM / AM");
+        if ("source_sub_internet".equals(key)) return ar ? "بث عبر الإنترنت" : (ru ? "Онлайн-поток" : "Online streaming");
+        if ("source_sub_external".equals(key)) return ar ? "التطبيقات و AUX" : (ru ? "Приложения и AUX" : "Apps & AUX");
+        if ("dial_active".equals(key)) return ar ? "نشط" : (ru ? "АКТИВЕН" : "ACTIVE");
+        // MODE source switcher card chrome.
+        if ("dial_title".equals(key)) return ar ? "المصدر الصوتي" : (ru ? "Аудиоисточник" : "Audio source");
+        if ("dial_sources_count".equals(key)) return ar ? "5 مصادر صوتية" : (ru ? "5 аудиоисточников" : "5 audio sources");
+        if ("dial_confirm_hint".equals(key)) return ar ? "سيتم التبديل بعد التوقف" : (ru ? "Переключение после остановки" : "Switches when you stop");
+        if ("dial_preview".equals(key)) return ar ? "معاينة" : (ru ? "Просмотр" : "Preview");
         return key;
     }
 }

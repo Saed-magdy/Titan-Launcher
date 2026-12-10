@@ -26,7 +26,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Coordinates launcher settings backup/restore (SAF picker or Download fallback)
@@ -37,7 +41,7 @@ public final class SettingsBackupController {
 
     public static final int REQ_SETTINGS_BACKUP = 7301;
     public static final int REQ_SETTINGS_RESTORE = 7302;
-    public static final int MAX_BYTES = 256 * 1024;
+    public static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final String FALLBACK_NAME = "titan-launcher-settings.json";
 
     public interface Callback {
@@ -199,6 +203,19 @@ public final class SettingsBackupController {
 
             root.put("ramCleanExcluded", new JSONArray(
                     SystemControlHelper.getRamCleanExcludedJson(ctx)));
+
+            // Full typed dump of the three prefs files that hold every other
+            // user modification (theme/backdrop tints, Smart360, offline-time
+            // guard, radio/internet stations, playback queues and repeat/
+            // shuffle, external player choice, trip/fuel state...), so a
+            // restore brings back the whole launcher state, not just the
+            // curated subsets above. user_settings is carried separately.
+            JSONObject prefsRoot = new JSONObject();
+            for (String file : BACKUP_PREF_FILES) {
+                prefsRoot.put(file, dumpPrefs(ctx, file));
+            }
+            root.put("prefs", prefsRoot);
+
             if (widgetMgr != null) {
                 String wp = widgetMgr.exportBackupJson();
                 if (wp != null) root.put("widgetPages", new JSONObject(wp));
@@ -236,11 +253,121 @@ public final class SettingsBackupController {
                 SystemControlHelper.setRamCleanExcludedJson(
                         ctx, root.getJSONArray("ramCleanExcluded").toString());
             }
+            restorePrefsDump(ctx, root.optJSONObject("prefs"));
             if (root.has("widgetPages") && widgetMgr != null) {
                 widgetMgr.importBackupJson(root.getJSONObject("widgetPages").toString());
             }
         } catch (Throwable t) {
             Log.w(TAG, "restoreExtraBackupDataJson error: " + t.getMessage());
         }
+    }
+
+    // ------------------------------------------------- full prefs dump
+
+    private static final String[] BACKUP_PREF_FILES = {
+            "ShineHubPrefs", "shine_wave_integrated_prefs", "TitanDiagnostics"
+    };
+
+    private static boolean isSkippedBackupKey(String key) {
+        if (key == null) return true;
+        // Carried separately as the main settings object.
+        if ("user_settings".equals(key)) return true;
+        // Runtime clock anchors of the old device; restoring them on another
+        // car would fight the offline-time guard.
+        if (key.startsWith("offline_anchor") || key.startsWith("offline_last_known")) return true;
+        String lk = key.toLowerCase(Locale.US);
+        return lk.contains("token") || lk.contains("password") || lk.contains("secret");
+    }
+
+    private static JSONObject dumpPrefs(Context ctx, String file) {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String, ?> all = ctx.getSharedPreferences(file, Context.MODE_PRIVATE).getAll();
+            for (Map.Entry<String, ?> e : all.entrySet()) {
+                if (isSkippedBackupKey(e.getKey())) continue;
+                Object v = e.getValue();
+                JSONObject pack = new JSONObject();
+                if (v instanceof String) {
+                    pack.put("t", "s");
+                    pack.put("v", v);
+                } else if (v instanceof Boolean) {
+                    pack.put("t", "b");
+                    pack.put("v", v);
+                } else if (v instanceof Integer) {
+                    pack.put("t", "i");
+                    pack.put("v", v);
+                } else if (v instanceof Long) {
+                    pack.put("t", "l");
+                    pack.put("v", v);
+                } else if (v instanceof Float) {
+                    pack.put("t", "f");
+                    pack.put("v", ((Float) v).doubleValue());
+                } else if (v instanceof Set) {
+                    JSONArray arr = new JSONArray();
+                    for (Object o : (Set<?>) v) {
+                        if (o != null) arr.put(String.valueOf(o));
+                    }
+                    pack.put("t", "a");
+                    pack.put("v", arr);
+                } else {
+                    continue;
+                }
+                out.put(e.getKey(), pack);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static void restorePrefsDump(Context ctx, JSONObject prefsRoot) {
+        if (prefsRoot == null) return;
+        try {
+            Iterator<String> files = prefsRoot.keys();
+            while (files.hasNext()) {
+                String file = files.next();
+                JSONObject dump = prefsRoot.optJSONObject(file);
+                if (dump == null) continue;
+                SharedPreferences.Editor ed = ctx.getSharedPreferences(
+                        file, Context.MODE_PRIVATE).edit();
+                Iterator<String> keys = dump.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    if (isSkippedBackupKey(key)) continue;
+                    JSONObject pack = dump.optJSONObject(key);
+                    if (pack == null) continue;
+                    String t = pack.optString("t");
+                    try {
+                        if ("s".equals(t)) {
+                            ed.putString(key, pack.optString("v"));
+                        } else if ("b".equals(t)) {
+                            ed.putBoolean(key, pack.optBoolean("v"));
+                        } else if ("i".equals(t)) {
+                            ed.putInt(key, pack.optInt("v"));
+                        } else if ("l".equals(t)) {
+                            ed.putLong(key, pack.optLong("v"));
+                        } else if ("f".equals(t)) {
+                            ed.putFloat(key, (float) pack.optDouble("v"));
+                        } else if ("a".equals(t)) {
+                            JSONArray arr = pack.optJSONArray("v");
+                            Set<String> set = new HashSet<String>();
+                            if (arr != null) {
+                                for (int i = 0; i < arr.length(); i++) {
+                                    set.add(arr.optString(i));
+                                }
+                            }
+                            ed.putStringSet(key, set);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                ed.apply();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "restorePrefsDump error: " + t.getMessage());
+        }
+        // Re-read the theme/backdrop values into memory right away, and let
+        // the Smart360 service re-read its config on its next start command.
+        try { FluentTheme.init(ctx); } catch (Throwable ignored) {}
+        try { ctx.startService(new Intent(ctx, Smart360Service.class)); } catch (Throwable ignored) {}
     }
 }

@@ -234,11 +234,9 @@ public final class CockpitJsBridge extends ShineWaveJsBridge {
                     }
                     final String message;
                     if (result == CanBusClient.COMMAND_REFUSED_MOVING) {
-                        message = "لا يمكن فتح الشنطة أثناء سير السيارة"
-                                + "\nTrunk can only be opened when the car is stopped";
+                        message = FluentTheme.t("trunk_refused_moving");
                     } else if (result == CanBusClient.COMMAND_REFUSED_SPEED_UNKNOWN) {
-                        message = "تعذر قراءة سرعة السيارة الآن، حاول مرة أخرى بعد لحظات"
-                                + "\nCan't read the car's speed right now. Please try again in a moment";
+                        message = FluentTheme.t("trunk_refused_speed_unknown");
                     } else {
                         message = null;
                     }
@@ -269,6 +267,62 @@ public final class CockpitJsBridge extends ShineWaveJsBridge {
                     .apply();
         } catch (Exception e) {
             Log.e(TAG, "Error saving settings", e);
+        }
+    }
+
+    /**
+     * Receives the Smart 360 tab values immediately (without waiting for the
+     * debounced auto-save) and wakes the background automation service.
+     */
+    @JavascriptInterface
+    public void setSmart360Settings(final String json) {
+        MainActivity h = host();
+        if (h == null || json == null) return;
+        try {
+            JSONObject o = new JSONObject(json);
+            int openSpeed = Math.max(Smart360Service.MIN_SPEED,
+                    Math.min(Smart360Service.MAX_SPEED,
+                            o.optInt("openSpeed", Smart360Service.DEFAULT_OPEN_SPEED)));
+            int closeSpeed = Math.max(Smart360Service.MIN_SPEED,
+                    Math.min(Smart360Service.MAX_SPEED,
+                            o.optInt("closeSpeed", Smart360Service.DEFAULT_CLOSE_SPEED)));
+            h.getSharedPreferences(PREF_HUB, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(Smart360Service.KEY_OPEN_ENABLED, o.optBoolean("openEnabled", false))
+                    .putInt(Smart360Service.KEY_OPEN_SPEED, openSpeed)
+                    .putBoolean(Smart360Service.KEY_CLOSE_ENABLED, o.optBoolean("closeEnabled", false))
+                    .putInt(Smart360Service.KEY_CLOSE_SPEED, closeSpeed)
+                    .putBoolean(Smart360Service.KEY_KEEP_MUSIC, o.optBoolean("keepMusic", false))
+                    .putBoolean(Smart360Service.KEY_STEERING_CAMERA, o.optBoolean("steeringCamera", false))
+                    .apply();
+            Log.i(TAG, "Smart 360 settings saved: open=" + o.optBoolean("openEnabled", false)
+                    + " below=" + openSpeed + " close=" + o.optBoolean("closeEnabled", false)
+                    + " above=" + closeSpeed + " keepMusic=" + o.optBoolean("keepMusic", false)
+                    + " steering=" + o.optBoolean("steeringCamera", false));
+            Smart360Service.start(h);
+        } catch (Exception e) {
+            Log.e(TAG, "Error saving Smart 360 settings", e);
+        }
+    }
+
+    @JavascriptInterface
+    public String getSmart360Settings() {
+        MainActivity h = host();
+        if (h == null) return "{}";
+        try {
+            android.content.SharedPreferences p =
+                    h.getSharedPreferences(PREF_HUB, Context.MODE_PRIVATE);
+            JSONObject o = new JSONObject();
+            o.put("openEnabled", p.getBoolean(Smart360Service.KEY_OPEN_ENABLED, false));
+            o.put("openSpeed", p.getInt(Smart360Service.KEY_OPEN_SPEED, Smart360Service.DEFAULT_OPEN_SPEED));
+            o.put("closeEnabled", p.getBoolean(Smart360Service.KEY_CLOSE_ENABLED, false));
+            o.put("closeSpeed", p.getInt(Smart360Service.KEY_CLOSE_SPEED, Smart360Service.DEFAULT_CLOSE_SPEED));
+            o.put("keepMusic", p.getBoolean(Smart360Service.KEY_KEEP_MUSIC, false));
+            o.put("steeringCamera", p.getBoolean(Smart360Service.KEY_STEERING_CAMERA, false));
+            return o.toString();
+        } catch (Exception e) {
+            Log.e(TAG, "Error reading Smart 360 settings", e);
+            return "{}";
         }
     }
 
@@ -309,6 +363,12 @@ public final class CockpitJsBridge extends ShineWaveJsBridge {
                 } : null);
             }
         });
+    }
+
+    @JavascriptInterface
+    public void dismissSpeedAlert() {
+        MainActivity h = host();
+        if (h != null && h.mTelemetry != null) h.mTelemetry.dismissSpeedAlert();
     }
 
     @JavascriptInterface

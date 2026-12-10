@@ -4,6 +4,8 @@
 >
 > **Developers and AI coding tools:** before changing anything, read [Working on this project](#working-on-this-project) and [Version numbers](#version-numbers).
 
+> **Current stable release:** `3.0.0` — **Experimental dev/test build:** `3.0.1` (published on GitHub as the `v3.0.1-dev` pre-release).
+
 **Titan Cockpit Launcher** (`com.dongfeng.shinecockpit`) is a custom portrait (`960×1080`) head-unit launcher and integrated media cockpit built for Dongfeng Aeolus Shine / Qinggan Android head units (`Android 8.1+` / API 27+ WebView + Three.js WebGL + native CAN-Bus & audio integration).
 
 Since version `2.1.0` the launcher fully merges the **Shine Wave** audio engine directly into the launcher process (`com.dongfeng.shinecockpit.shinewave`) for zero-latency (`0 ms` in-memory) response, unified steering-wheel controls, and a borderless smoked-glass pastel UI.
@@ -20,6 +22,7 @@ Since version `2.1.0` the launcher fully merges the **Shine Wave** audio engine 
   - **5 Audio Sources:** USB/Local Files (`LOCAL_MUSIC`), Bluetooth A2DP/AVRCP (`BLUETOOTH`), OEM Car Radio FM/AM/DAB+ (`CAR_RADIO`), Internet Radio (`INTERNET_RADIO`), and External Media Apps (`EXTERNAL_APP`, filtered to downloaded media apps + stock Music).
   - **Transport & Queue Controls:** Shuffle, Repeat (`OFF` / `ALL` / `ONE`), Active Queue viewer, call interruption auto-duck/pause/resume, and named Car Radio quick favorites (`OemStationRepository`).
   - **Borderless Smoked-Glass UI:** Compact card (`#swcard`) with instant source switching and pulsing pastel aura + full driver-reach glass studio (`Shine Wave Player`) with live pastel waveform visualizer, dual card-style squiggle time scrubber, and tap-outside-panel dismissal.
+- **Unified Native Architecture (`Release v3.0.0`):** bounded `AppExecutors` (mainThread / telemetryExecutor / ioExecutor / networkExecutor), split WebView → Native bridges (`ShineWaveJsBridge` for media/radio, `CockpitJsBridge` for system/car/widgets/settings/maintenance — 88 `@JavascriptInterface` methods in total), `TelemetryCoordinator`, `SettingsBackupController`, unified `AppIconCache` with selective invalidation, and the `mPackageReceiver` app-change hook that refreshes widgets and notifies the WebView via `window.onInstalledAppsChanged`.
 - **Two-Phase Instant Boot (`< 80 ms` HUD + Async 3D):**
   - Instant clock, CAN telemetry cards, quick controls, and audio card render on Frame 1 before asynchronously loading the Three.js 3D vehicle scene (`cockpit-3d.js`).
   - Automatically pauses 3D WebGL rendering (`window.setCar3DFrozen(true)`) while full-screen overlays (such as the Shine Wave Studio) are open to maximize responsiveness.

@@ -27,6 +27,8 @@ public final class PlaybackStateModel {
     private String externalPackage = "";
     private String externalLabel = "";
     private boolean btConnected = false;
+    private boolean btCanSeekTo = false;
+    private boolean btCanStepSeek = false;
 
     public synchronized void setSource(AudioSourceType source) {
         if (source != null) {
@@ -120,6 +122,19 @@ public final class PlaybackStateModel {
         return btConnected;
     }
 
+    public synchronized void setBtSeekCapabilities(boolean canSeekTo, boolean canStepSeek) {
+        this.btCanSeekTo = canSeekTo;
+        this.btCanStepSeek = canStepSeek;
+    }
+
+    public synchronized boolean isBtCanSeekTo() {
+        return btCanSeekTo;
+    }
+
+    public synchronized boolean isBtCanStepSeek() {
+        return btCanStepSeek;
+    }
+
     public synchronized String getTitle() {
         return title;
     }
@@ -135,7 +150,8 @@ public final class PlaybackStateModel {
         return source.getKey() + "|" + (title != null ? title : "") + "|" + (artist != null ? artist : "")
                 + "|" + (album != null ? album : "") + "|" + playing + "|" + positionSec + "|" + durationSec
                 + "|" + repeatMode.getKey() + "|" + shuffleEnabled + "|" + radioType + "|" + radioFreqKhz
-                + "|" + radioStatus + "|" + btConnected + "|" + externalPackage + "|" + externalLabel;
+                + "|" + radioStatus + "|" + btConnected + "|" + btCanSeekTo + "|" + btCanStepSeek
+                + "|" + externalPackage + "|" + externalLabel;
     }
 
     /**
@@ -163,6 +179,8 @@ public final class PlaybackStateModel {
             json.put("radioFreqKhz", radioFreqKhz);
             json.put("radioStatus", radioStatus);
             json.put("btConnected", btConnected);
+            json.put("btCanSeekTo", btCanSeekTo);
+            json.put("btCanStepSeek", btCanStepSeek);
             json.put("externalPackage", externalPackage);
             json.put("externalLabel", externalLabel);
             if (!includeArtwork) {

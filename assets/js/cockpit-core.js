@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * COCKPIT CORE — Shared State, Viewport Scaling & Localization (Phase 1)
  * ============================================================================
@@ -142,17 +142,21 @@ function autoFitViewport() {
   const screenW = window.innerWidth;
   const screenH = window.innerHeight;
   const baseW = 960;
-  const minH = 1080;
+  const baseH = 1080;
 
-  const scale = Math.min(screenW / baseW, screenH / minH);
-  const scaledW = screenW / scale;
-  const scaledH = screenH / scale;
+  // Scale by WIDTH only and keep the design canvas at exactly 960 px wide.
+  // Using Math.min(width, height) let a WebView whose viewport is shorter or
+  // taller than 960:1080 widen the canvas and shrink every fixed gap, icon
+  // and font ("compacted" look on the car). Width-locking guarantees the
+  // 960 px design keeps identical horizontal spacing on every density/aspect.
+  const scale = screenW / baseW;
+  const scaledH = Math.max(baseH, screenH / scale);
 
   vp.style.transformOrigin = 'top left';
   vp.style.transform = `scale(${scale})`;
   vp.style.left = '0px';
   vp.style.top = '0px';
-  vp.style.width = `${scaledW}px`;
+  vp.style.width = `${baseW}px`;
   vp.style.height = `${scaledH}px`;
 }
 
@@ -256,7 +260,7 @@ window.setNumberFormat = function(fmt) {
   if (typeof requestRender === 'function') requestRender();
 };
 
-window.localizeAppName = function(pkg, rawName, isAr) {
+window.localizeAppNameBase = function(pkg, rawName, isAr) {
   const p = String(pkg || '').toLowerCase();
   const raw = String(rawName || '').replace(/\u00C3\u0082\u00C2\u00B0|\u00C2\u00B0/g, '\u00B0').trim();
   const r = raw.toLowerCase();
@@ -297,14 +301,90 @@ window.localizeAppName = function(pkg, rawName, isAr) {
   return raw || 'App';
 };
 
+function localizeAppNameRu(pkg, rawName) {
+  const p = String(pkg || '').toLowerCase();
+  const raw = String(rawName || '').trim();
+  const r = raw.toLowerCase();
+  let ruLabel = '';
+  if (p === 'cam360' || r.includes('360')) ruLabel = 'Камера 360°';
+  else if (p === 'vehicle' || r.includes('vehicle control')) ruLabel = 'Управление автомобилем';
+  else if (p.includes('spotify') || r.includes('spotify')) ruLabel = 'Spotify Музыка';
+  else if (p === 'music' || r === 'music' || r.includes('music player') || p.includes('music')) ruLabel = 'Музыкальный плеер';
+  else if (p === 'maps' || p.includes('apps.maps') || r.includes('google maps') || r === 'maps') ruLabel = 'Карты Google';
+  else if (p.includes('waze') || r.includes('waze')) ruLabel = 'Waze Навигация';
+  else if (p.includes('youtube') || r.includes('youtube')) ruLabel = 'YouTube';
+  else if (p === 'radar' || p.includes('radarbot') || r.includes('radar')) ruLabel = 'Radarbot';
+  else if (p === 'video' || p.includes('vlc') || r.includes('video') || r === 'vlc') ruLabel = 'Видеоплеер';
+  else if (p === 'radio' || r.includes('radio') || r.includes('fm')) ruLabel = 'FM Радио';
+  else if (p.includes('phone') || p.includes('dialer') || r.includes('bluetooth phone') || r === 'phone') ruLabel = 'Bluetooth Телефон';
+  else if (p.includes('zlink') || p.includes('carlink') || r.includes('carplay')) ruLabel = 'CarPlay Link';
+  else if (p.includes('gearhead') || r.includes('android auto')) ruLabel = 'Android Auto';
+  else if (p.includes('dashcam') || r.includes('dashcam') || r.includes('dvr')) ruLabel = 'Видеорегистратор';
+  else if (p.includes('tpms') || r.includes('tpms') || r.includes('tyre pressure')) ruLabel = 'Давление в шинах TPMS';
+  else if (p.includes('voice') || r.includes('voice assistant')) ruLabel = 'Голосовой ассистент';
+  else if (p.includes('.eq') || p.includes('dsp') || r.includes('equalizer') || r.includes(' eq')) ruLabel = 'Эквалайзер';
+  else if (p.includes('ambient') || r.includes('ambient')) ruLabel = 'Подсветка';
+  else if (p.includes('documentsui') || p.includes('file') || r.includes('file') || r === 'files') ruLabel = 'Файловый менеджер';
+  else if (p.includes('chrome') || r.includes('chrome')) ruLabel = 'Браузер Chrome';
+  else if (p.includes('weather') || r.includes('weather')) ruLabel = 'Погода';
+  else if (p.includes('deskclock') || p.includes('clock')) ruLabel = 'Часы и будильники';
+  else if (p.includes('gallery') || r.includes('gallery')) ruLabel = 'Галерея и медиа';
+  else if (p.includes('calculator') || r.includes('calculator')) ruLabel = 'Калькулятор';
+  else if (p.includes('vending') || r.includes('app store') || r.includes('play store')) ruLabel = 'Магазин приложений';
+  else if (p.includes('settings') || r === 'settings' || r === 'system settings') ruLabel = 'Настройки системы';
+  else if (p.includes('com.titan.pip') || p === 'pip' || r.includes('titan pip')) ruLabel = 'Titan PiP';
+  else if (p === 'clean' || r.includes('device care') || r.includes('ram')) ruLabel = 'Очистка памяти';
+  else return raw || 'App';
+  return ruLabel;
+}
+
+window.localizeAppName = function(pkg, rawName, langOrIsAr) {
+  let lang;
+  if (langOrIsAr === true) lang = 'ar';
+  else if (langOrIsAr === false) lang = 'en';
+  else if (langOrIsAr === 'ar' || langOrIsAr === 'en' || langOrIsAr === 'ru') lang = langOrIsAr;
+  else {
+    try {
+      if (typeof state !== 'undefined' && state.lang) lang = state.lang;
+      else lang = localStorage.getItem('shine_cockpit_lang') || document.documentElement.lang || 'en';
+    } catch (e) { lang = document.documentElement.lang || 'en'; }
+  }
+  if (lang !== 'ar' && lang !== 'en' && lang !== 'ru') lang = 'en';
+  if (lang === 'ar') return window.localizeAppNameBase(pkg, rawName, true);
+  if (lang === 'ru') return localizeAppNameRu(pkg, rawName);
+  return window.localizeAppNameBase(pkg, rawName, false);
+};
+
 const I18N = {
   ar: {
     'm-title': 'الإعدادات',
+    'connectivity_title': 'الاتصالات',
+    'connectivity_cellular': 'شبكة الجوال',
+    'connectivity_bluetooth': 'البلوتوث',
+    'connectivity_wifi': 'واي فاي',
+    'connectivity_connected': 'متصل',
+    'connectivity_disconnected': 'غير متصل',
     'tab-lbl-vehicle': 'السيارة 3D',
     'tab-lbl-appearance': 'المظهر والصفحات',
     'tab-lbl-alerts': 'التنبيهات والقيادة',
     'tab-lbl-system': 'النظام والأداء',
     'tab-lbl-support': 'التحديثات والدعم',
+    'tab-lbl-sc360': 'تحكم 360 الذكي',
+    'tab-lbl-doorlock': 'تحكم الأقفال الذكي',
+    'lbl-sc360-open-below': 'فتح الكاميرا أقل من',
+    'desc-sc360-open-below': 'فتح كاميرا 360° أقل من هذه السرعة (كم/س)',
+    'lbl-sc360-close-above': 'إغلاق الكاميرا أعلى من',
+    'desc-sc360-close-above': 'إغلاق كاميرا 360° أعلى من هذه السرعة (كم/س)',
+    'lbl-sc360-media': 'استمرار تشغيل الوسائط في الرجوع',
+    'desc-sc360-media': 'صوت الوسائط أثناء الرجوع',
+    'lbl-sc360-steer': 'كاميرا مقود القيادة',
+    'desc-sc360-steer': 'تفعيل كاميرا مقود القيادة',
+    'lbl-dl-1': 'قفل الأبواب أثناء القيادة (10 كم/س)',
+    'desc-dl-1': 'قفل الأبواب أثناء القيادة فوق 10 كم/س',
+    'lbl-dl-2': 'القفل عند الابتعاد',
+    'desc-dl-2': 'قفل الأبواب عند ابتعاد السائق',
+    'lbl-dl-3': 'التفعيل التلقائي عند الإيقاف',
+    'desc-dl-3': 'فتح القفل تلقائياً عند إيقاف المحرك',
     'lbl-ui-theme': 'وضع القوائم والنوافذ',
     'desc-ui-theme': 'فاتح أو داكن أو تلقائي مع أنوار السيارة',
     'theme-mode-light': 'فاتح',
@@ -317,9 +397,9 @@ const I18N = {
     'bg3d-mode-light': 'فاتح',
     'bg3d-mode-dark': 'داكن',
     'bg3d-mode-auto': 'تلقائي',
-    'lbl-bg-wp': 'خلفية صفحات الويدجتز',
-    'desc-bg-wp': 'تخصيص مستقل عن الـ 3D أو اختيار صورة من ملفات الشاشة',
-    'wpbg-mode-same': 'نفس الـ 3D',
+    'lbl-bg-wp': 'خلفية صفحات الويدجت',
+    'desc-bg-wp': 'تخصيص مستقل عن شاشة السيارة 3D أو اختيار صورة من ملفات الشاشة',
+    'wpbg-mode-same': 'نفس 3D',
     'wpbg-mode-light': 'فاتح',
     'wpbg-mode-dark': 'داكن',
     'wpbg-mode-auto': 'تلقائي',
@@ -331,17 +411,18 @@ const I18N = {
     'wp-def-0': 'السيارة 3D',
     'wp-def-1': 'صفحة 1',
     'wp-def-2': 'صفحة 2',
-    'lbl-widget-lock': 'قفل تعديل صفحات الـ Widgets',
+    'lbl-widget-lock': 'قفل تعديل صفحات الويدجت',
     'desc-widget-lock': 'خيار اختياري لمنع تحريك أو حذف العناصر أثناء القيادة',
     'm-sec-lang': 'اللغة',
-    'lang-en': 'الإنجليزية',
+    'lang_cycle_title': 'تبديل اللغة',
+    'lang-en': 'English',
         'lang-ar': 'العربية',
-    'lang-ru': 'الروسية',
+    'lang-ru': 'Русский',
     'm-sec-num-format': 'شكل الأرقام',
     'num-fmt-western': '1, 2, 3',
     'num-fmt-eastern': '١، ٢، ٣',
     'lbl-donate-title': '☕ لدعم استمرار وتطوير البرنامج',
-    'lbl-donate-desc': 'امسح الرمز بكاميرا الهاتف للدعم عبر Buy Me a Coffee أو InstaPay',
+    'lbl-donate-desc': 'امسح الرمز بكاميرا الهاتف للدعم عبر PayPal أو InstaPay',
     'm-sec-color': 'لون طلاء السيارة',
     'm-sec-roof': 'لون السقف',
     'roof-btn-black': 'سقف أسود',
@@ -353,6 +434,22 @@ const I18N = {
     'm-sec-lip': 'لمسة الصدام الأمامي',
     'lip-btn-orange': 'رياضي برتقالي',
     'lip-btn-yellow': 'رياضي أصفر',
+    'color-pearl-white': 'أبيض لؤلؤي',
+    'color-light-grey': 'رمادي فاتح',
+    'color-dark-grey': 'رمادي داكن',
+    'color-glossy-black': 'أسود لامع',
+    'color-sky-blue': 'أزرق سماوي',
+    'color-golden-yellow': 'أصفر ذهبي',
+    'color-cyan-blue': 'أزرق فيروزي',
+    'color-sage-pistachio': 'أخضر فستقي',
+    'color-vibrant-orange': 'برتقالي حيوي',
+    'color-blush-rose': 'وردي هادئ',
+    'color-soft-lavender': 'بنفسجي فاتح',
+    'color-mist-slate': 'رمادي ضبابي',
+    'color-warm-sand': 'رملي دافئ',
+    'color-pearl-silk': 'حرير لؤلؤي',
+    'aria-decrease': 'تقليل',
+    'aria-increase': 'زيادة',
     'm-sec-plate': 'نص لوحة السيارة',
     'lbl-check-updates': 'البحث عن تحديثات',
     'desc-check-updates': 'التحقق من وجود إصدارات جديدة على GitHub',
@@ -360,11 +457,15 @@ const I18N = {
     'desc-weather': 'يحتاج إنترنت. يُرسل اسم المدينة التي تختارها فقط (إلى Open-Meteo)، وليس موقع السيارة.',
     'btn-weather-find': 'بحث',
     'weather_city': 'المدينة: {c}', 'weather_nocity': 'اكتب اسم مدينتك ثم اضغط بحث', 'weather_notfound': 'لم يتم العثور على المدينة (أو لا يوجد إنترنت)',
+    'weather_modal_disabled': 'الطقس غير مفعّل. فعّله واختر مدينة.',
+    'weather_modal_no_city': 'اختر مدينة لعرض التوقعات.',
+    'weather_modal_no_data': 'لا توجد بيانات طقس متاحة.',
+    'weather_modal_error': 'تعذر عرض بيانات الطقس.',
     'quick-search-ph': 'ابحث عن تطبيق…',
     'weather-modal-title': 'توقعات الطقس', 'weather-close': 'إغلاق',
     'weather_rain': 'احتمال المطر: {r}٪',
     'weather_updated': 'آخر تحديث: {t}', 'weather_offline': 'وضع أوفلاين (آخر قراءة محفوظة)',
-    'current_ver_tpl': 'الإصدار الحالي v{v}',
+    'current_ver_tpl': 'الإصدار الحالي {v}',
     'lbl-ram-exclude': 'استثناءات تنظيف الذاكرة',
     'desc-ram-exclude': 'اختر تطبيقات لا تُغلق عند تنظيف الذاكرة (الخرائط والموسيقى محمية دائماً)',
     'btn-ram-exclude': 'اختيار التطبيقات',
@@ -376,6 +477,12 @@ const I18N = {
     'desc-default-launcher': 'تشغيل اللانشر تلقائياً مع زر الرئيسية',
     'lbl-settings-backup': 'نسخ واستعادة الإعدادات',
     'desc-settings-backup': 'احفظ إعدادات اللانشر على فلاشة USB أو ملف، واستعدها لاحقاً',
+    'lbl-about': 'حول التطبيق وحقوق النشر',
+    'desc-about': 'Titan Launcher — من تطوير د. سعيد',
+    'btn-about-open': 'حول التطبيق',
+    'credits-author': 'من تطوير د. سعيد',
+    'credits-contact-prefix': 'للتواصل:',
+    'credits-qr-alt': 'رمز الدعم',
     'btn-settings-backup': 'نسخ احتياطي',
     'btn-settings-restore': 'استعادة',
     'btn-restore-cancel': 'إلغاء',
@@ -402,6 +509,8 @@ const I18N = {
     'desc-offline-time': 'منع رجوع الساعة للتوقيت الصيني عند انقطاع الشبكة',
     'offline_tz_choose': 'الشاشة على التوقيت الصيني: اختر توقيتك من الأزرار بالأسفل',
     'offline_tz_choose_toast': 'الساعة: اختر توقيتك من الإعدادات',
+    'offline_tz_choose': 'الشاشة على التوقيت الصيني: اختر توقيتك من الأزرار بالأسفل',
+    'offline_tz_choose_toast': 'الساعة: اختر توقيتك من الإعدادات',
     'tz-mode-auto': 'تلقائي',
     'tz-mode-utc2': 'شتوي UTC+2',
     'tz-mode-utc3': 'صيفي UTC+3',
@@ -419,6 +528,8 @@ const I18N = {
     'btn-tyre-warn-try': 'تجربة',
     'lbl-tyre-voice': 'صوت',
     'lbl-speed-alert': 'تنبيه السرعة',
+    'lbl-mode-source': 'زرار MODE يبدّل مصادر تايتن',
+    'desc-mode-source': 'الضغطة القصيرة تفتح دايرة المصادر الخمسة وتنقل المؤشر بصرياً مع كل ضغطة، ولا يتم التحويل الفعلي للصوت إلا بعد ثانيتين من آخر ضغطة. تعمل طالما اللانشر شغال حتى لو في الخلفية، والضغطة المطولة تظل ريستارت إجباري، وعند إغلاق اللانشر تماماً يرجع زرار MODE لعمله الأصلي.',
     'desc-speed-alert': 'تنبيه عند القيادة أسرع من هذه السرعة',
     'btn-speed-alert-try': 'تجربة',
     'lbl-speed-voice': 'صوت',
@@ -428,6 +539,7 @@ const I18N = {
     'btn-speed-cd-30': '30 ث',
     'btn-speed-cd-60': '60 ث',
     'btn-speed-cd-120': '120 ث',
+    'speedalert_title': 'تنبيه السرعة',
     'speedalert_tpl': '⚠ السرعة فوق {s} كم/س',
     'speedalert_road_tpl': '⚠ تجاوزت سرعة الطريق {s} كم/س',
     'speed_unit': 'كم/س',
@@ -440,11 +552,16 @@ const I18N = {
     'fuelwarn_body_tpl': 'الوقود في الخزان {p}٪.\nخطط للتوقف في محطة وقود.',
     'fuelwarn_body_soon_tpl': 'الوقود في الخزان {p}٪.\nتزوّد بالوقود قريباً.',
     'quick-app-modal-title': 'اختر التطبيق',
+    'quick-apps-empty': 'لا توجد تطبيقات مطابقة.',
     'btn-sr-open': 'فتح',
     'btn-sr-close': 'إغلاق',
     'btn-sr-tilt': 'إمالة',
     'btn-sr-stop': 'إيقاف',
-    'lbl-save-settings': 'حفظ الإعدادات',
+    'lbl-lgt-hazard': 'تحذير',
+    'lbl-lgt-fog': 'ضباب',
+    'lbl-lgt-dipped': 'منخفض',
+    'lbl-lgt-pos': 'جانبي',
+    'lbl-lgt-main': 'عالي',
     'lbl-overlay-perm': 'تنبيهات السلامة فوق التطبيقات الأخرى',
     'desc-overlay-perm': 'عرض تنبيهات السرعة والوقود والإطارات فوق الخرائط والموسيقى والتطبيقات الأخرى',
     'overlay_perm_allowed': 'مسموح',
@@ -465,6 +582,11 @@ const I18N = {
     'bgmode_same': 'مثل 3D',
     'bgmode_image': 'صورة',
     'tpms-card-title': 'ضغط الإطارات',
+    'tpms_normal': 'الحالة سليمة',
+    'tpms_warning': 'تحذير الضغط!',
+    'tpms_reset_completed': 'تم إكمال إعادة ضبط TPMS',
+    'tpms_reset_command_sent': 'تم إرسال أمر إعادة ضبط TPMS',
+    'tpms_can_bus_sent': 'تم الإرسال عبر CAN Bus',
     'tpms-card-overlay-msg': '✓ تم ضبط ضغط الإطارات',
     'btn-reset-tpms': 'إعادة ضبط',
     'tpms-confirm-msg': 'يرجى التأكد أولاً من ضبط ضغط جميع الإطارات للمعدل الطبيعي',
@@ -479,11 +601,33 @@ const I18N = {
   },
   en: {
     'm-title': 'Settings',
+    'connectivity_title': 'Connectivity',
+    'connectivity_cellular': 'Cellular Network',
+    'connectivity_bluetooth': 'Bluetooth',
+    'connectivity_wifi': 'Wi-Fi',
+    'connectivity_connected': 'Connected',
+    'connectivity_disconnected': 'Disconnected',
     'tab-lbl-vehicle': 'Vehicle 3D',
     'tab-lbl-appearance': 'Appearance & Pages',
     'tab-lbl-alerts': 'Safety & Alerts',
     'tab-lbl-system': 'System & RAM',
     'tab-lbl-support': 'Updates & Backup',
+    'tab-lbl-sc360': 'Smart 360 Control',
+    'tab-lbl-doorlock': 'Smart Lock Control',
+    'lbl-sc360-open-below': 'Open camera below',
+    'desc-sc360-open-below': 'Open 360° camera below this speed (km/h)',
+    'lbl-sc360-close-above': 'Close camera above',
+    'desc-sc360-close-above': 'Close 360° camera above this speed (km/h)',
+    'lbl-sc360-media': 'Keep media playing in reverse',
+    'desc-sc360-media': 'Media audio during reverse',
+    'lbl-sc360-steer': 'Steering Wheel Camera',
+    'desc-sc360-steer': 'Enable the steering wheel camera',
+    'lbl-dl-1': 'Lock doors while driving (10 km/h)',
+    'desc-dl-1': 'Lock doors while driving above 10 km/h',
+    'lbl-dl-2': 'Walk-away locking',
+    'desc-dl-2': 'Lock doors when the driver walks away',
+    'lbl-dl-3': 'Auto park activation / unlock on engine off',
+    'desc-dl-3': 'Automatic unlock when the engine is switched off',
     'lbl-ui-theme': 'Menu & Popup Theme',
     'desc-ui-theme': 'Light, Dark, or Auto synced with car headlights',
     'theme-mode-light': 'Light',
@@ -498,7 +642,7 @@ const I18N = {
     'bg3d-mode-auto': 'Auto',
     'lbl-bg-wp': 'Widget Pages Background',
     'desc-bg-wp': 'Customize separately or choose an image wallpaper',
-    'wpbg-mode-same': 'Same as 3D',
+    'wpbg-mode-same': 'Same 3D',
     'wpbg-mode-light': 'Light',
     'wpbg-mode-dark': 'Dark',
     'wpbg-mode-auto': 'Auto',
@@ -513,8 +657,9 @@ const I18N = {
     'lbl-widget-lock': 'Lock Widget Pages Layout',
     'desc-widget-lock': 'Optional: prevent accidental dragging or deletion while driving',
     'm-sec-lang': 'Language',
+    'lang_cycle_title': 'Switch language',
     'lang-en': 'English',
-    'lang-ar': 'Arabic',
+    'lang-ar': 'العربية',
     'm-sec-color': 'Vehicle Paint Color',
     'm-sec-roof': 'Roof Color',
     'roof-btn-black': 'Two Tone',
@@ -526,6 +671,22 @@ const I18N = {
     'm-sec-lip': 'Front Bumper Lip Accent',
     'lip-btn-orange': 'Advance',
     'lip-btn-yellow': 'Sport',
+    'color-pearl-white': 'Pearl White',
+    'color-light-grey': 'Light Grey',
+    'color-dark-grey': 'Dark Grey',
+    'color-glossy-black': 'Pure Glossy Black',
+    'color-sky-blue': 'Sky Blue',
+    'color-golden-yellow': 'Golden Yellow',
+    'color-cyan-blue': 'Cyan Blue',
+    'color-sage-pistachio': 'Sage Pistachio',
+    'color-vibrant-orange': 'Vibrant Orange',
+    'color-blush-rose': 'Blush Rose',
+    'color-soft-lavender': 'Soft Lavender',
+    'color-mist-slate': 'Mist Slate',
+    'color-warm-sand': 'Warm Sand',
+    'color-pearl-silk': 'Pearl Silk',
+    'aria-decrease': 'Decrease',
+    'aria-increase': 'Increase',
     'm-sec-plate': 'License Plate Text',
     'lbl-check-updates': 'Check for Updates',
     'desc-check-updates': 'Check GitHub Releases for new APK versions',
@@ -533,6 +694,10 @@ const I18N = {
     'desc-weather': "Needs internet. Only the city you choose is sent (to Open-Meteo), never the car's position.",
     'btn-weather-find': 'Find',
     'weather_city': 'City: {c}', 'weather_nocity': 'Type your city and press Find', 'weather_notfound': 'City not found (or no internet)',
+    'weather_modal_disabled': 'Weather is disabled. Enable it and choose a city.',
+    'weather_modal_no_city': 'Choose a city to see the forecast.',
+    'weather_modal_no_data': 'No weather data is available.',
+    'weather_modal_error': 'Weather data could not be displayed.',
     'quick-search-ph': 'Search apps…',
     'weather-modal-title': 'Weather Forecast', 'weather-close': 'Close',
     'weather_rain': 'Rain chance: {r}%',
@@ -549,6 +714,12 @@ const I18N = {
     'desc-default-launcher': 'Set Titan Launcher as default system home',
     'lbl-settings-backup': 'Back Up & Restore Settings',
     'desc-settings-backup': 'Save your launcher settings to a USB stick or a file, and load them back',
+    'lbl-about': 'About & Copyright',
+    'desc-about': 'Titan Launcher by Dr. Saed',
+    'btn-about-open': 'About & Copyright',
+    'credits-author': 'Created by Dr. Saed',
+    'credits-contact-prefix': 'for more info contact me at',
+    'credits-qr-alt': 'Donate QR',
     'btn-settings-backup': 'Back Up',
     'btn-settings-restore': 'Restore',
     'btn-restore-cancel': 'Cancel',
@@ -575,6 +746,8 @@ const I18N = {
     'desc-offline-time': 'Prevent reverting to China time when offline',
     'offline_tz_choose': 'Head unit is on China time: choose your time zone below',
     'offline_tz_choose_toast': 'Clock: choose your time zone in Settings',
+    'offline_tz_choose': 'Head unit is on China time: choose your time zone below',
+    'offline_tz_choose_toast': 'Clock: choose your time zone in Settings',
     'tz-mode-auto': 'Auto',
     'tz-mode-utc2': 'UTC+2',
     'tz-mode-utc3': 'UTC+3',
@@ -592,6 +765,8 @@ const I18N = {
     'btn-tyre-warn-try': 'Try',
     'lbl-tyre-voice': 'Voice',
     'lbl-speed-alert': 'Speed Alert',
+    'lbl-mode-source': 'MODE Button Cycles Titan Sources',
+    'desc-mode-source': 'A short press opens the five-source dial and moves the needle visually on every press; the actual audio switch happens two seconds after the last press. Works as long as Titan Launcher is running, even in the background. Long press is unchanged (force restart), and fully closing Titan Launcher restores the stock MODE behavior.',
     'desc-speed-alert': 'Alert when driving faster than this speed',
     'btn-speed-alert-try': 'Try',
     'lbl-speed-voice': 'Voice',
@@ -601,6 +776,7 @@ const I18N = {
     'btn-speed-cd-30': '30s',
     'btn-speed-cd-60': '60s',
     'btn-speed-cd-120': '120s',
+    'speedalert_title': 'Speed Alert',
     'speedalert_tpl': '⚠ Speed over {s} km/h',
     'speedalert_road_tpl': '⚠ Exceeded road limit {s} km/h',
     'speed_unit': 'km/h',
@@ -613,11 +789,16 @@ const I18N = {
     'fuelwarn_body_tpl': 'Fuel tank is at {p}%.',
     'fuelwarn_body_soon_tpl': 'Fuel tank is at {p}%.\nRefuel soon.',
     'quick-app-modal-title': 'Choose Application',
+    'quick-apps-empty': 'No matching applications.',
     'btn-sr-open': 'Open',
     'btn-sr-close': 'Close',
     'btn-sr-tilt': 'Tilt',
     'btn-sr-stop': 'Stop',
-    'lbl-save-settings': 'Save Settings',
+    'lbl-lgt-hazard': 'Hazard',
+    'lbl-lgt-fog': 'Fog',
+    'lbl-lgt-dipped': 'Low beam',
+    'lbl-lgt-pos': 'Parking',
+    'lbl-lgt-main': 'High beam',
     'lbl-overlay-perm': 'Safety Alerts over Other Apps',
     'desc-overlay-perm': 'Show speed, fuel and tyre alerts above navigation, music and other apps',
     'overlay_perm_allowed': 'Allowed',
@@ -638,6 +819,11 @@ const I18N = {
     'bgmode_same': 'Same as 3D',
     'bgmode_image': 'Image',
     'tpms-card-title': 'TPMS',
+    'tpms_normal': 'NORMAL',
+    'tpms_warning': 'WARNING!',
+    'tpms_reset_completed': 'TPMS Reset Completed',
+    'tpms_reset_command_sent': 'TPMS Reset Command Sent to CAN Bus',
+    'tpms_can_bus_sent': 'CAN Bus Sent',
     'tpms-card-overlay-msg': '✓ TPMS RESET COMPLETED',
     'btn-reset-tpms': 'RESET',
     'tpms-confirm-msg': 'Please ensure the selected tire is inflated to normal first',
@@ -649,20 +835,42 @@ const I18N = {
     'unit-ambient': '°C',
     'lbl-fuel': 'FUEL',
     'lbl-ambient': 'OUTSIDE',
-    'lang-ru': 'Russian',
+    'lang-ru': 'Русский',
     'm-sec-num-format': 'Number Format',
     'num-fmt-western': '1, 2, 3',
     'num-fmt-eastern': '١، ٢، ٣',
-    'lbl-donate-title': '☕ Buy Me a Coffee / Support Dev',
-    'lbl-donate-desc': 'Scan with your phone camera to support via Buy Me a Coffee or InstaPay'
+    'lbl-donate-title': '☕ Support Dev',
+    'lbl-donate-desc': 'Scan with your phone camera to support via PayPal or InstaPay'
   },
   ru: {
     'm-title': 'Настройки',
+    'connectivity_title': 'Подключения',
+    'connectivity_cellular': 'Сотовая сеть',
+    'connectivity_bluetooth': 'Bluetooth',
+    'connectivity_wifi': 'Wi-Fi',
+    'connectivity_connected': 'Подключено',
+    'connectivity_disconnected': 'Отключено',
     'tab-lbl-vehicle': 'Авто 3D',
     'tab-lbl-appearance': 'Вид и страницы',
     'tab-lbl-alerts': 'Оповещения',
     'tab-lbl-system': 'Система и ОЗУ',
     'tab-lbl-support': 'Обновления',
+    'tab-lbl-sc360': 'Управление 360',
+    'tab-lbl-doorlock': 'Управление замками',
+    'lbl-sc360-open-below': 'Открывать камеру ниже',
+    'desc-sc360-open-below': 'Открывать камеру 360° ниже этой скорости (км/ч)',
+    'lbl-sc360-close-above': 'Закрывать камеру выше',
+    'desc-sc360-close-above': 'Закрывать камеру 360° выше этой скорости (км/ч)',
+    'lbl-sc360-media': 'Музыка при движении назад',
+    'desc-sc360-media': 'Воспроизведение музыки на заднем ходу',
+    'lbl-sc360-steer': 'Камера рулевого колеса',
+    'desc-sc360-steer': 'Включить камеру руля',
+    'lbl-dl-1': 'Блокировка дверей при движении (10 км/ч)',
+    'desc-dl-1': 'Блокировать двери при скорости выше 10 км/ч',
+    'lbl-dl-2': 'Блокировка при выходе',
+    'desc-dl-2': 'Блокировать двери, когда водитель уходит',
+    'lbl-dl-3': 'Автоактивация / разблокировка',
+    'desc-dl-3': 'Автоматическая разблокировка при выключении двигателя',
     'lbl-ui-theme': 'Тема меню и окон',
     'desc-ui-theme': 'Светлая, тёмная или авто с фарами авто',
     'theme-mode-light': 'Светлая',
@@ -692,8 +900,9 @@ const I18N = {
     'lbl-widget-lock': 'Блокировка виджетов',
     'desc-widget-lock': 'Защита от случайного перемещения при езде',
     'm-sec-lang': 'Язык интерфейса',
-    'lang-en': 'Английский',
-    'lang-ar': 'Арабский',
+    'lang_cycle_title': 'Сменить язык',
+    'lang-en': 'English',
+    'lang-ar': 'العربية',
     'lang-ru': 'Русский',
     'm-sec-num-format': 'Формат чисел',
     'num-fmt-western': '1, 2, 3',
@@ -709,6 +918,22 @@ const I18N = {
     'm-sec-lip': 'Акцент переднего бампера',
     'lip-btn-orange': 'Advance (Оранжевый)',
     'lip-btn-yellow': 'Sport (Желтый)',
+    'color-pearl-white': 'Жемчужно-белый',
+    'color-light-grey': 'Светло-серый',
+    'color-dark-grey': 'Тёмно-серый',
+    'color-glossy-black': 'Чёрный глянец',
+    'color-sky-blue': 'Небесно-голубой',
+    'color-golden-yellow': 'Золотисто-жёлтый',
+    'color-cyan-blue': 'Голубой',
+    'color-sage-pistachio': 'Фисташковый',
+    'color-vibrant-orange': 'Ярко-оранжевый',
+    'color-blush-rose': 'Нежно-розовый',
+    'color-soft-lavender': 'Мягкая лаванда',
+    'color-mist-slate': 'Дымчато-серый',
+    'color-warm-sand': 'Тёплый песок',
+    'color-pearl-silk': 'Жемчужный шёлк',
+    'aria-decrease': 'Уменьшить',
+    'aria-increase': 'Увеличить',
     'm-sec-plate': 'Текст номерного знака',
     'lbl-check-updates': 'Проверка обновлений',
     'desc-check-updates': 'Проверить новые версии APK на GitHub',
@@ -716,6 +941,10 @@ const I18N = {
     'desc-weather': 'Нужен интернет. Отправляется только выбранный город (в Open-Meteo), не местоположение машины.',
     'btn-weather-find': 'Найти',
     'weather_city': 'Город: {c}', 'weather_nocity': 'Введите город и нажмите «Найти»', 'weather_notfound': 'Город не найден (или нет интернета)',
+    'weather_modal_disabled': 'Погода отключена. Включите её и выберите город.',
+    'weather_modal_no_city': 'Выберите город, чтобы увидеть прогноз.',
+    'weather_modal_no_data': 'Данные о погоде недоступны.',
+    'weather_modal_error': 'Не удалось отобразить данные о погоде.',
     'quick-search-ph': 'Поиск приложений…',
     'weather-modal-title': 'Прогноз погоды', 'weather-close': 'Закрыть',
     'weather_rain': 'Вероятность дождя: {r}%',
@@ -732,6 +961,12 @@ const I18N = {
     'desc-default-launcher': 'Сделать Titan Launcher главным экраном',
     'lbl-settings-backup': 'Резервная копия настроек',
     'desc-settings-backup': 'Сохранить настройки на USB-флешку или в файл и восстановить их',
+    'lbl-about': 'О приложении и правах',
+    'desc-about': 'Titan Launcher — разработчик: д-р Саед',
+    'btn-about-open': 'О приложении',
+    'credits-author': 'разработчик: д-р Саед',
+    'credits-contact-prefix': 'для связи:',
+    'credits-qr-alt': 'QR-код поддержки',
     'btn-settings-backup': 'Сохранить',
     'btn-settings-restore': 'Восстановить',
     'btn-restore-cancel': 'Отмена',
@@ -758,6 +993,8 @@ const I18N = {
     'desc-offline-time': 'Не сбрасывать часы на китайское время без сети',
     'offline_tz_choose': 'Устройство на китайском времени: выберите часовой пояс ниже',
     'offline_tz_choose_toast': 'Часы: выберите часовой пояс в настройках',
+    'offline_tz_choose': 'Устройство на китайском времени: выберите часовой пояс ниже',
+    'offline_tz_choose_toast': 'Часы: выберите часовой пояс в настройках',
     'tz-mode-auto': 'Авто',
     'tz-mode-utc2': 'UTC+2',
     'tz-mode-utc3': 'UTC+3',
@@ -775,6 +1012,8 @@ const I18N = {
     'btn-tyre-warn-try': 'Тест',
     'lbl-tyre-voice': 'Голос',
     'lbl-speed-alert': 'Предупреждение о скорости',
+    'lbl-mode-source': 'Кнопка MODE переключает источники Titan',
+    'desc-mode-source': 'Короткое нажатие открывает круг из пяти источников и визуально перемещает указатель при каждом нажатии; фактическое переключение звука происходит через две секунды после последнего нажатия. Работает, пока Titan Launcher запущен, даже в фоне. Долгое нажатие не изменяется (принудительная перезагрузка), а при полном закрытии Titan Launcher кнопка MODE возвращается к исходному поведению.',
     'desc-speed-alert': 'Сигнал, если скорость выше этой',
     'btn-speed-alert-try': 'Тест',
     'lbl-speed-voice': 'Голос',
@@ -784,6 +1023,7 @@ const I18N = {
     'btn-speed-cd-30': '30с',
     'btn-speed-cd-60': '60с',
     'btn-speed-cd-120': '120с',
+    'speedalert_title': 'Превышение скорости',
     'speedalert_tpl': '⚠ Скорость выше {s} км/ч',
     'speedalert_road_tpl': '⚠ Лимит дороги {s} км/ч',
     'speed_unit': 'км/ч',
@@ -796,11 +1036,16 @@ const I18N = {
     'fuelwarn_body_tpl': 'В баке {p}%.\nЗапланируйте заправку.',
     'fuelwarn_body_soon_tpl': 'В баке {p}%.\nЗаправьтесь как можно скорее.',
     'quick-app-modal-title': 'Выберите приложение',
+    'quick-apps-empty': 'Нет подходящих приложений.',
     'btn-sr-open': 'Открыть',
     'btn-sr-close': 'Закрыть',
     'btn-sr-tilt': 'Наклон',
     'btn-sr-stop': 'Стоп',
-    'lbl-save-settings': 'Сохранить настройки',
+    'lbl-lgt-hazard': 'Аварийка',
+    'lbl-lgt-fog': 'Туманки',
+    'lbl-lgt-dipped': 'Ближний',
+    'lbl-lgt-pos': 'Габариты',
+    'lbl-lgt-main': 'Дальний',
     'lbl-overlay-perm': 'Предупреждения поверх других приложений',
     'desc-overlay-perm': 'Показывать предупреждения о скорости, топливе и шинах над навигацией, музыкой и другими приложениями',
     'overlay_perm_allowed': 'Разрешено',
@@ -821,6 +1066,11 @@ const I18N = {
     'bgmode_same': 'Как 3D',
     'bgmode_image': 'Фото',
     'tpms-card-title': 'TPMS Давление в шинах',
+    'tpms_normal': 'НОРМА',
+    'tpms_warning': 'ВНИМАНИЕ!',
+    'tpms_reset_completed': 'Сброс TPMS выполнен',
+    'tpms_reset_command_sent': 'Команда сброса TPMS отправлена в CAN Bus',
+    'tpms_can_bus_sent': 'Отправлено в CAN Bus',
     'tpms-card-overlay-msg': '✓ СБРОС TPMS ВЫПОЛНЕН',
     'btn-reset-tpms': 'СБРОС',
     'tpms-confirm-msg': 'Пожалуйста, убедитесь, что давление во всех шинах в норме',
@@ -832,10 +1082,26 @@ const I18N = {
     'unit-ambient': '°C',
     'lbl-fuel': 'ТОПЛИВО',
     'lbl-ambient': 'УЛИЦА',
-    'lbl-donate-title': '☕ Поддержать разработку (Buy Me a Coffee)',
-    'lbl-donate-desc': 'Отсканируйте камерой смартфона для поддержки (Buy Me a Coffee / InstaPay)'
+    'lbl-donate-title': '☕ Поддержать разработку',
+    'lbl-donate-desc': 'Отсканируйте камерой смартфона для поддержки (PayPal / InstaPay)'
   }
 };
+
+const LANG_CYCLE_ORDER = ['ar', 'en', 'ru'];
+const LANG_NATIVE_NAMES = { ar: 'العربية', en: 'English', ru: 'Русский' };
+
+function updateLangCycleBtn() {
+  const label = document.getElementById('btn-lang-cycle-label');
+  if (label) label.innerText = LANG_NATIVE_NAMES[state.lang] || LANG_NATIVE_NAMES.en;
+}
+
+function cycleLanguage() {
+  const idx = LANG_CYCLE_ORDER.indexOf(state.lang);
+  const next = LANG_CYCLE_ORDER[(idx + 1) % LANG_CYCLE_ORDER.length] || 'en';
+  setLanguage(next);
+}
+window.cycleLanguage = cycleLanguage;
+window.updateLangCycleBtn = updateLangCycleBtn;
 
 function setLanguage(lang) {
   if (lang !== 'ar' && lang !== 'en' && lang !== 'ru') lang = 'en';
@@ -843,9 +1109,6 @@ function setLanguage(lang) {
   document.documentElement.lang = lang;
   try { localStorage.setItem('shine_cockpit_lang', lang); } catch (e) {}
 
-  const bAr = document.getElementById('lang-ar');
-  const bEn = document.getElementById('lang-en');
-  const bRu = document.getElementById('lang-ru');
   const dirTargets = [
     document.querySelector('.credits-modal-box'),
     document.getElementById('trip-box'),
@@ -862,9 +1125,7 @@ function setLanguage(lang) {
     document.getElementById('ram-exclude-box')
   ];
 
-  if (bAr) bAr.classList.toggle('active', lang === 'ar');
-  if (bEn) bEn.classList.toggle('active', lang === 'en');
-  if (bRu) bRu.classList.toggle('active', lang === 'ru');
+  updateLangCycleBtn();
 
   if (lang === 'ar') {
     dirTargets.forEach(box => {
@@ -892,6 +1153,30 @@ function setLanguage(lang) {
       else el.innerText = dict[id];
     }
   }
+  document.querySelectorAll('[data-i18n-title]').forEach(function(el) {
+    const key = el.getAttribute('data-i18n-title');
+    if (key && dict[key]) el.title = dict[key];
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach(function(el) {
+    const key = el.getAttribute('data-i18n-aria');
+    if (key && dict[key]) el.setAttribute('aria-label', dict[key]);
+  });
+  document.querySelectorAll('[data-i18n-alt]').forEach(function(el) {
+    const key = el.getAttribute('data-i18n-alt');
+    if (key && dict[key]) el.setAttribute('alt', dict[key]);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(function(el) {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key && dict[key]) el.placeholder = dict[key];
+  });
+  if (typeof window.renderConnectivity === 'function') window.renderConnectivity();
+  if (typeof renderSpeedAlertLimit === 'function') renderSpeedAlertLimit();
+  if (typeof window.renderActiveSharedWarning === 'function') window.renderActiveSharedWarning();
+  if (typeof refreshTripModal === 'function') {
+    const tripModal = document.getElementById('trip-modal');
+    if (tripModal && tripModal.style.display === 'flex') refreshTripModal();
+  }
+  if (typeof renderRestoreConfirm === 'function') renderRestoreConfirm();
   if (typeof updateAmbientDisplay === 'function' && typeof cachedAmbient !== 'undefined') {
     updateAmbientDisplay(cachedAmbient);
   }
@@ -899,14 +1184,18 @@ function setLanguage(lang) {
   if (typeof renderFuelWarnLevels === 'function') renderFuelWarnLevels();
   if (typeof renderSpeedAlertLimit === 'function') renderSpeedAlertLimit();
   if (typeof window.titanUpdateExpanderSummaries === 'function') window.titanUpdateExpanderSummaries();
+  if (typeof window.refreshOverlayPermissionUi === 'function') window.refreshOverlayPermissionUi();
   if (typeof updateCanStatusBadge === 'function' && typeof cachedCanConnected !== 'undefined') {
     updateCanStatusBadge(cachedCanConnected);
   }
   if (typeof updateTpmsOverallBadge === 'function') updateTpmsOverallBadge();
   if (typeof updateClock === 'function') updateClock();
   if (typeof renderQuickAppsDeck === 'function') renderQuickAppsDeck();
+  if (typeof window.renderQuickAppPicker === 'function') window.renderQuickAppPicker();
+  if (typeof renderRamExcludeList === 'function') renderRamExcludeList();
   if (typeof refreshVersionBadge === 'function') refreshVersionBadge();
   if (typeof renderWeather === 'function') renderWeather();
+  if (typeof window.renderWeatherSettings === 'function') window.renderWeatherSettings();
   if (typeof window.syncUiThemeToNative === 'function') window.syncUiThemeToNative();
   if (typeof window.refreshShineWaveLanguage === 'function') {
     window.refreshShineWaveLanguage();
@@ -914,6 +1203,7 @@ function setLanguage(lang) {
   if (typeof window.refreshDiagnosticsLanguage === 'function') {
     window.refreshDiagnosticsLanguage();
   }
+  if (typeof window.refreshOverlayPermissionUi === 'function') window.refreshOverlayPermissionUi();
 
   idleRenderCountdown = 120;
   requestRender();

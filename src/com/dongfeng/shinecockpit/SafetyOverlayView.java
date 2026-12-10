@@ -67,11 +67,13 @@ public class SafetyOverlayView {
     };
     private volatile boolean dismissed = true;
     private Runnable onAutoDismiss;
+    private Runnable onUserDismiss;
 
     private TextView titleView;
     private TextView bodyView;
     private LinearLayout actionsRow;
     private View progressView;
+    private View dimView;
     private SafetyAction action1;
     private SafetyAction action2;
     private SafetyAction action3;
@@ -149,7 +151,7 @@ public class SafetyOverlayView {
         applyActions();
         box.addView(inner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Thin remaining-time bar for the auto-dismiss (fuel / tyre 20s, speed 12s).
+        // Thin remaining-time bar for the auto-dismiss (fuel / tyre 20s, speed 10s).
         progressView = new View(ctx);
         progressView.setBackgroundColor(FluentTheme.danger());
         progressView.setAlpha(0.65f);
@@ -157,6 +159,20 @@ public class SafetyOverlayView {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
         box.addView(progressView, lpProgress);
 
+        // Full-size transparent layer behind the banner: any press outside the
+        // banner dismisses the alert (outside-press dismiss).
+        dimView = new View(ctx);
+        dimView.setBackgroundColor(0);
+        dimView.setClickable(true);
+        dimView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (onUserDismiss != null) onUserDismiss.run();
+                dismiss();
+            }
+        });
+        root.addView(dimView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
@@ -227,6 +243,10 @@ public class SafetyOverlayView {
 
     public void setOnAutoDismiss(Runnable r) {
         this.onAutoDismiss = r;
+    }
+
+    public void setOnUserDismiss(Runnable r) {
+        this.onUserDismiss = r;
     }
 
     public void dismiss() {
