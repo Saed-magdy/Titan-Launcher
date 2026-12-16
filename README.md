@@ -12,6 +12,23 @@ Current version: **v3.2.23** — `Titan_Launcher_AR_v3.2.23.apk`
 
 ## Titan Launcher — سجل التغييرات
 
+> [!CAUTION]
+> **تنبيه التثبيت — يلزم تثبيت ملفين**
+>
+> يتكوّن هذا الإصدار من **ملفين يجب تثبيتهما معًا**:
+> 1. **Titan_Launcher_AR_v3.2.23.apk** — تطبيق اللانشر.
+> 2. **Titan_Launcher_Service_Dashcam.apk** — خدمة كاميرا 360°.
+>
+> ثبّت الملفين، ثم أعد فتح اللانشر مرة واحدة. بدون خدمة الداشكام لن تعمل ميزات تسجيل الكاميرا 360°. لا تحتاج نسخة AR إلى اشتراك لتفعيل الخدمة.
+>
+> **Installation notice — two files required**
+>
+> This release consists of **two files that must both be installed**:
+> 1. **Titan_Launcher_AR_v3.2.23.apk** — the launcher.
+> 2. **Titan_Launcher_Service_Dashcam.apk** — the 360° camera service.
+>
+> Install both files, then reopen the launcher once. Without the dashcam service, the 360° camera recording features will not work. The AR edition requires no subscription to activate the service.
+
 ## الإصدار 3.2.23 — 16 ديسمبر 2026
 
 ---
