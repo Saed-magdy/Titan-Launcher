@@ -152,7 +152,8 @@ Both editions share the same package name (`com.dongfeng.shinecockpit`) and are 
    ```
 
    or copy the APK to a USB stick and open it on the car screen.
-3. Requirements: Android 8.1+ (API 27), armv7, portrait 960×1080 head unit.
+3. For the 360° dashcam suite, also install `Titan_Launcher_Service_Dashcam.apk` from the same release. The launcher detects it automatically; the AR edition needs no subscription.
+4. Requirements: Android 8.1+ (API 27), armv7, portrait 960×1080 head unit.
 
 ## Titan PRO (RU edition)
 
