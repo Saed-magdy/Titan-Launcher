@@ -10,6 +10,8 @@ Get the latest APK from **[Releases](https://github.com/Saed-magdy/Titan-Launche
 
 Current version: **v3.2.23** — `Titan_Launcher_AR_v3.2.23.apk`
 
+**Changelog:** see [CHANGELOG.md](CHANGELOG.md) for the full list of changes in this release.
+
 ## Editions
 
 | Edition | Repository | UI | Model |
