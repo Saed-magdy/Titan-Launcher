@@ -1,21 +1,119 @@
 # Titan Launcher — سجل التغييرات
 
+## الإصدار 3.2.28 — 21 ديسمبر 2026
+
 > [!CAUTION]
-> **تنبيه التثبيت — يلزم تثبيت ملفين**
+> **تنبيه التثبيت — يلزم تحديث الملفين معًا**
 >
 > يتكوّن هذا الإصدار من **ملفين يجب تثبيتهما معًا**:
-> 1. **Titan_Launcher_AR_v3.2.23.apk** — تطبيق اللانشر.
-> 2. **Titan_Launcher_Service_Dashcam.apk** — خدمة كاميرا 360°.
+> 1. **Titan_Launcher_AR_v3.2.28.apk** — تطبيق اللانشر (10.9 MB).
+> 2. **Titan_Launcher_Service_Dashcam.apk** — خدمة كاميرا 360° والداش كام والرؤية الجانبية (260 KB).
 >
-> ثبّت الملفين، ثم أعد فتح اللانشر مرة واحدة. بدون خدمة الداشكام لن تعمل ميزات تسجيل الكاميرا 360°. لا تحتاج نسخة AR إلى اشتراك لتفعيل الخدمة.
+> ثبّت الملفين، ثم أعد فتح اللانشر مرة واحدة. يتضمن هذا الإصدار تحديثًا مهمًا لخدمة الداش كام لتشغيل **كاميرا الرؤية الجانبية** إلى جانب تسجيل الداش كام 360°. لا تحتاج نسخة AR إلى اشتراك لتفعيل الخدمة.
 >
 > **Installation notice — two files required**
 >
 > This release consists of **two files that must both be installed**:
-> 1. **Titan_Launcher_AR_v3.2.23.apk** — the launcher.
-> 2. **Titan_Launcher_Service_Dashcam.apk** — the 360° camera service.
+> 1. **Titan_Launcher_AR_v3.2.28.apk** — the launcher (10.9 MB).
+> 2. **Titan_Launcher_Service_Dashcam.apk** — the 360° dashcam and blind spot camera service (260 KB).
 >
-> Install both files, then reopen the launcher once. Without the dashcam service, the 360° camera recording features will not work. The AR edition requires no subscription to activate the service.
+> Install both files, then reopen the launcher once. This release updates the companion service to power the **Blind Spot Camera** alongside 360° dashcam recording. The AR edition requires no subscription to activate the service.
+
+---
+
+## العربية
+
+### 1. كاميرا الرؤية الجانبية (Blind Spot Camera)
+#### التشغيل التلقائي واليدوي أثناء القيادة
+- عرض شريط كاميرا مباشر أعلى الشاشة تلقائيًا عند تشغيل إشارة الانعطاف (الإشارة اليمنى تعرض الكاميرا اليمنى، واليسرى تعرض اليسرى)، دون أن تظهر عند تشغيل إشارة الانتظار (الفلاشر)، وتُغلق فور إطفاء الإشارة.
+- إمكانية فتح وإغلاق الكاميرا الجانبية يدويًا من أزرار عجلة القيادة.
+- أولوية ذكية للنظام بحيث تتوقف تلقائيًا عند تشغيل كاميرا 360° الأصلية للسيارة أو إطفاء الشاشة، مع إمكانية إغلاقها فورًا بزر الرجوع.
+
+#### خيارات العرض والتخصيص
+- اختيار أسلوب العرض بين **عرض المرآة (Mirror View)** بزاوية جانبية واسعة مع شارة النقطة العمياء، أو **العرض ثلاثي الأبعاد (3D View)**.
+- التحكم في **درجة تعتيم الخلفية** خلف شريط الكاميرا (خفيف / متوسط / قوي)، وخيار **عكس الصورة أفقيًا** لتبدو كالمرآة الحقيقية.
+- إضافة زر **تحديث خدمة الداش كام** مباشرة من داخل إعدادات اللانشر عبر الإنترنت مع عرض حالة الخدمة وصلاحية الظهور فوق التطبيقات.
+
+### 2. محرّك الصوت والتعلية الآمنة حتى 120% (Sound & Boost)
+#### تحسين جودة الصوت (Titan Sound Master)
+- دمج نظام متكامل لتحسين نقاء وقوة صوت السيارة من داخل اللانشر عبر قسم جديد مخصص باسم **الصوت والتعلية (Sound & Boost)** يستفيد مباشرة من معالج الصوت في السيارة مع حماية للسماعات.
+- إضافة **4 أنماط صوتية جاهزة** للتبديل السريع حسب ذوقك: **Titan Max**، **Extreme**، **Club**، و**Vocal**.
+
+#### التعلية الآمنة للصوت حتى 120%
+- خيار مستقل لرفع الصوت فوق الحد الأقصى المعتاد (100%) بشكل تدريجي وآمن على **4 خطوات بنسبة 5% لكل خطوة** (105% / 110% / 115% / 120%) مع حد أمان مدمج لحماية سماعات السيارة.
+- عند الوصول إلى 100% والضغط على رفع الصوت، يظهر تنبيه تأكيدي لطيف قبل تفعيل التعلية الإضافية، مع دعم كامل لأزرار رفع وخفض الصوت من عجلة القيادة وأزرار التحكم داخل الإعدادات.
+- الحفاظ الكامل على وضوح **التوجيه الصوتي لخرائط الملاحة (GPS)** وعدم انخفاض مستوى الصوت الأساسي عند 100%، مع حفظ جميع إعدادات الصوت ضمن النسخة الاحتياطية.
+
+### 3. باليتة الألوان الكاملة (Custom Color Picker)
+#### حرية كاملة لاختيار الألوان
+- إضافة زر الألوان المفتوحة (**+**) في نهاية صفوف اختيار الألوان لكل من **لون التمييز (Accent)**، **خلفية السيارة ثلاثية الأبعاد**، و**خلفية صفحات الويدجت**.
+- أداة اختيار ألوان متكاملة تتيح انتقاء أي درجة لون بحرية مع **معاينة فورية**، عرض رمز اللون، وحفظ تلقائي لآخر **6 ألوان مخصصة** اخترتها لسهولة الرجوع إليها.
+- تكيّف تلقائي لتباين النصوص والأزرار وتدرجات الخلفية (الداكنة والفاتحة) لتبقى الواجهة واضحة ومريحة للعين مع أي لون.
+
+### 4. مراقبة الذاكرة والتنظيف التلقائي الذكي (RAM & ZRAM)
+#### متابعة حية لأداء الشاشة
+- إضافة بطاقة **حالة الذاكرة الحية** داخل قسم **النظام والأداء** لعرض نسبة استهلاك الذاكرة العشوائية (RAM) والذاكرة المضغوطة (ZRAM) بشريط متغيّر اللون (طبيعي، ثم أصفر عند 80%، ثم أحمر عند 90%) مع زر للتنظيف الفوري بضغطة واحدة.
+
+#### التنظيف التلقائي الذكي
+- إضافة خيار **التنظيف التلقائي الذكي للذاكرة** (مُغلق افتراضيًا للأمان) يعمل تلقائيًا عند وصول استهلاك الذاكرة للنسبة التي تحددها (**75%** أو **80%** أو **85%**) مع فترة تهدئة لمنع التكرار، وعرض نتيجة آخر عملية تنظيف.
+- حماية كاملة للتطبيقات الأساسية أثناء التنظيف (مثل اللانشر، لوحة المفاتيح، الخرائط، المشغّلات الصوتية، وأي تطبيقات تضيفها لقائمة الاستثناءات).
+
+### 5. تحسينات الواجهة والأيقونات والاستقرار
+- استبدال الأيقونات القديمة بـ **أيقونات متجهة (Vector) عالية الوضوح** وموحّدة في قوائم إضافة الويدجت، شريط إدارة الصفحات، وويدجت Titan المدمجة.
+- تنظيم قائمة الإعدادات لتشمل الأقسام الجديدة بوضوح وسلاسة، مع تضمين جميع الإعدادات الجديدة داخل نظام النسخ الاحتياطي والاستعادة.
+
+### ملاحظات هامة عند التحديث والتثبيت
+- **تحديث الملفين معًا:** يتضمن هذا الإصدار تحديثًا مهمًا لملف خدمة الداش كام (Titan_Launcher_Service_Dashcam.apk) لتشغيل **كاميرا الرؤية الجانبية** إلى جانب تسجيل الداش كام 360°؛ لذا يُرجى تثبيت/تحديث **ملف اللانشر وملف خدمة الداش كام معًا**.
+- **لتفادي تعارض الصوت:** إذا كنت قد ثبّت سابقًا أي تطبيق خارجي منفصل لتحسين الصوت أو تعليته (مثل TitanAudioMaster أو Bass Boost)، يُنصح بحذفه بعد التحديث والاكتفاء بمحرّك **الصوت والتعلية** المدمج داخل اللانشر.
+
+---
+
+## English
+
+### 1. Blind Spot Camera
+#### Automatic & Manual Operation
+- Automatically displays a live camera strip at the top of the screen when activating a turn signal (right signal shows the right camera; left signal shows the left camera). Hazard lights do not trigger it, and the strip closes immediately once the signal turns off.
+- Quick manual toggle via steering-wheel buttons.
+- Smart priority handling that yields automatically to the car's OEM 360° camera or screen-off state, and dismisses instantly with the Back button.
+
+#### View & Display Customization
+- Choose between **Mirror View** (wide side-camera mirror with Blind Spot badge) or **3D View** (classic rear + side 3D view).
+- Adjustable **background dimming** behind the camera strip (Light / Medium / Strong) and an optional **Mirror Stream** horizontal flip.
+- Added an in-app **Dashcam Service Update** button right inside Settings, along with live service status and overlay permission check.
+
+### 2. Built-in Sound Master & Safe Volume Boost (up to 120%)
+#### Titan Sound Master
+- Integrated an all-in-one audio enhancement suite under the new **Sound & Boost** settings tab, utilizing the car's audio processing with built-in speaker protection.
+- Includes **4 ready-to-use sound profiles**: **Titan Max**, **Extreme**, **Club**, and **Vocal**.
+
+#### Safe Volume Boost (up to 120%)
+- Independent toggle to boost volume gradually beyond 100% in **4 smooth 5% steps** (105% / 110% / 115% / 120%) with a built-in safety cap to protect the car speakers.
+- Pressing Volume Up at 100% displays a quick safety confirmation before boosting, with full support for steering-wheel volume buttons and on-screen controls.
+- Protects GPS navigation voice guidance clarity, preserves full baseline loudness at 100%, and saves all audio preferences in Settings Backup & Restore.
+
+### 3. Full Custom Color Picker
+#### Unlimited Color Customization
+- Added a rainbow **+** custom color picker at the end of the color rows for **UI Accent Color**, **3D Car Background**, and **Widget Pages Background**.
+- Interactive color picker with **live preview**, color code display, and automatic history of your **last 6 custom colors**.
+- Automatic text/button contrast adjustment and smooth dark/light gradients for clear readability with any chosen color.
+
+### 4. Live RAM & ZRAM Monitor + Smart Auto-Cleanup
+#### Real-Time Memory Monitoring
+- Added a **Live RAM & ZRAM Monitor** inside **System & RAM** with a color-coded usage bar (normal, yellow at 80%, red at 90%) and a 1-tap manual cleanup button.
+
+#### Smart Auto-RAM Cleanup
+- Added an optional **Smart Auto-Cleanup** toggle (off by default for safety) that cleans memory automatically at your chosen threshold (**75%**, **80%**, or **85%**) with a cooldown interval and last-cleanup status report.
+- Automatically protects essential apps (launcher, keyboard, navigation, active music players, and your custom excluded apps).
+
+### 5. UI, Vector Icons & Stability
+- Upgraded icons across widget pickers, the page manager bar, and built-in Titan widgets to crisp, unified **vector icons**.
+- Updated Settings navigation to organize the new sections cleanly, with full backup and restore support for all new preferences.
+
+### Important Update & Installation Notes
+- **Update Both APKs:** This release includes an updated companion service (Titan_Launcher_Service_Dashcam.apk) required for both **360° Dashcam** and **Blind Spot Camera** — please install/update **both** the Launcher APK and the Dashcam Service APK.
+- **Avoid Audio Conflicts:** If you previously installed a standalone audio booster app (such as TitanAudioMaster or Bass Boost), please uninstall it and use the built-in **Sound & Boost** engine instead.
+
+---
 
 ## الإصدار 3.2.23 — 16 ديسمبر 2026
 
