@@ -8,7 +8,7 @@ Official **release-only** repository for the AR edition of **Titan Launcher** (T
 
 Get the latest APK from **[Releases](https://github.com/Saed-magdy/Titan-Launcher/releases/latest)**.
 
-Current version: **v3.2.28** — `Titan_Launcher_AR_v3.2.28.apk`
+Current version: **v3.2.29** — `Titan_Launcher_AR_v3.2.29.apk`
 
 ## Titan Launcher — سجل التغييرات
 
